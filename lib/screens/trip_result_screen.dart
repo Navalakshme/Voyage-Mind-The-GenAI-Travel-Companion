@@ -55,11 +55,14 @@ class _TripResultScreenState extends State<TripResultScreen> {
       for (final act in acts) {
         if (act is! Map) continue;
         final currentImg = (act['image'] as String? ?? '').trim();
-        final needsHydration = currentImg.isEmpty || currentImg.contains('images.unsplash.com');
-        if (!needsHydration) continue;
-
         final title = (act['title'] as String? ?? '').trim();
         if (title.isEmpty) continue;
+        if (PlacesService.isGenericNonLandmark(title)) {
+          if (currentImg.isNotEmpty) act['image'] = '';
+          continue;
+        }
+        final needsHydration = currentImg.isEmpty || currentImg.contains('images.unsplash.com');
+        if (!needsHydration) continue;
         final loc = (act['location'] as String? ?? widget.destination).trim();
 
         tasks.add(() async {

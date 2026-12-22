@@ -297,11 +297,113 @@ class PlacesService {
 
   static final Map<String, Map<String, String>?> _photoCache = {};
 
+  static bool isGenericNonLandmark(String name) {
+    final lower = name.toLowerCase().trim();
+    const genericPrefixes = [
+      'welcome dinner',
+      'farewell dinner',
+      'breakfast',
+      'lunch',
+      'dinner',
+      'hotel check-in',
+      'hotel check in',
+      'check-in',
+      'check in',
+      'check-out',
+      'check out',
+      'departure',
+      'arrival',
+      'flight to ',
+      'train journey',
+      'bus journey',
+      'drive to ',
+      'airport transfer',
+      'rest &',
+      'rest and',
+      'free time',
+      'leisure',
+      'pack up',
+    ];
+    for (final p in genericPrefixes) {
+      if (lower.startsWith(p) || lower == p.trim()) return true;
+    }
+    return false;
+  }
+
+  static bool _isRelevantWikiMatch(
+      String placeName, String? locality, String wikiTitle, String? extract) {
+    const stopWords = {
+      'the', 'and', 'for', 'with', 'day', 'visit', 'tour', 'trip', 'near',
+      'from', 'into', 'explore', 'evening', 'morning', 'afternoon', 'night',
+      'local', 'famous', 'historic', 'old', 'new', 'city', 'town', 'temple',
+      'palace', 'fort', 'museum', 'park', 'garden', 'market', 'street', 'road',
+      'beach', 'lake', 'hill', 'hills', 'station', 'junction', 'airport',
+      'restaurant', 'cafe', 'hotel', 'dinner', 'lunch', 'breakfast',
+    };
+
+    final cleanPlace = placeName
+        .toLowerCase()
+        .replaceAll(RegExp(r'\(.*?\)'), ' ')
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+    final tokens = cleanPlace
+        .split(RegExp(r'\s+'))
+        .where((w) => w.length >= 3 && !stopWords.contains(w))
+        .toList();
+
+    final titleLower = wikiTitle.toLowerCase();
+    final extractLower = (extract ?? '').toLowerCase();
+    final headExtract = extractLower.length > 260
+        ? extractLower.substring(0, 260)
+        : extractLower;
+
+    // Require at least one distinctive token from placeName to match the Wikipedia title
+    if (tokens.isNotEmpty) {
+      final hasTitleMatch = tokens.any((t) => titleLower.contains(t));
+      if (!hasTitleMatch) return false;
+    } else {
+      // If all tokens were generic stop words (e.g. "Old Temple"), require exact substring
+      if (!titleLower.contains(cleanPlace.trim())) return false;
+    }
+
+    // If locality is known (e.g. "Mysore" / "Mysuru"), reject obvious wrong-city titles
+    if (locality != null && locality.trim().isNotEmpty) {
+      final locLower = locality.split(',').first.trim().toLowerCase();
+      final otherCities = [
+        'bangalore', 'bengaluru', 'delhi', 'mumbai', 'chennai', 'kolkata',
+        'hyderabad', 'jaipur', 'pune', 'kochi', 'paris', 'london', 'rome',
+        'tokyo', 'kyoto', 'lyon',
+      ];
+      for (final c in otherCities) {
+        if (!locLower.contains(c) &&
+            !placeName.toLowerCase().contains(c) &&
+            titleLower.contains(c)) {
+          return false;
+        }
+      }
+      // Also if locality isn't in placeName, prefer matches that mention locality in title or intro
+      if (locLower.length >= 3 &&
+          !titleLower.contains(locLower) &&
+          !headExtract.contains(locLower)) {
+        // Allow well-known aliases like Mysore <-> Mysuru
+        final isMysoreAlias = (locLower.contains('mysur') || locLower.contains('mysor')) &&
+            (titleLower.contains('mysur') || titleLower.contains('mysor') ||
+             headExtract.contains('mysur') || headExtract.contains('mysor'));
+        if (!isMysoreAlias && tokens.length <= 1) {
+          return false;
+        }
+      }
+    }
+
+    return true;
+  }
+
   /// Resolves a verified place photograph & attribution from Wikipedia/Wikimedia.
   /// Returns null when no reliable place-specific match is found (never invents URLs).
   static Future<Map<String, String>?> resolveVerifiedPlacePhoto(
       String placeName,
       [String? locality]) async {
+    if (isGenericNonLandmark(placeName)) return null;
+
     final key = '${placeName.toLowerCase().trim()}|${(locality ?? '').toLowerCase().trim()}';
     if (_photoCache.containsKey(key)) return _photoCache[key];
 
@@ -310,11 +412,16 @@ class PlacesService {
         : placeName;
     final wiki = await fetchPlaceWikiData(query);
     final url = wiki['photoUrl'] as String?;
-    if (url != null && url.isNotEmpty) {
+    final wikiTitle = (wiki['title'] as String?) ?? '';
+    final extract = wiki['extract'] as String?;
+
+    if (url != null &&
+        url.isNotEmpty &&
+        _isRelevantWikiMatch(placeName, locality, wikiTitle, extract)) {
       final result = {
         'url': url,
         'attribution': (wiki['attribution'] as String?) ?? 'Wikimedia Commons / Wikipedia',
-        'title': (wiki['title'] as String?) ?? placeName,
+        'title': wikiTitle.isNotEmpty ? wikiTitle : placeName,
       };
       _photoCache[key] = result;
       return result;

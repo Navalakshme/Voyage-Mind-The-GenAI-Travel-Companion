@@ -5,6 +5,7 @@ import '../utils/app_colors.dart';
 import '../services/supabase_service.dart';
 import '../services/offline_service.dart';
 import '../services/ai_planner_service.dart';
+import '../services/places_service.dart';
 import 'home_screen.dart';
 import 'main_shell.dart';
 import 'offline_trips_screen.dart';
@@ -36,7 +37,48 @@ class _TripResultScreenState extends State<TripResultScreen> {
   void initState() {
     super.initState();
     _isSaved = widget.isAlreadySaved;
-    _autoSavePlan();
+    if (!widget.isAlreadySaved) {
+      _autoSavePlan();
+    }
+    _hydrateMissingImages();
+  }
+
+  Future<void> _hydrateMissingImages() async {
+    final days = widget.itinerary['days'] as List<dynamic>?;
+    if (days == null || days.isEmpty) return;
+
+    final List<Future<void>> tasks = [];
+    for (final day in days) {
+      if (day is! Map) continue;
+      final acts = day['activities'] as List<dynamic>?;
+      if (acts == null) continue;
+      for (final act in acts) {
+        if (act is! Map) continue;
+        final currentImg = (act['image'] as String? ?? '').trim();
+        final needsHydration = currentImg.isEmpty || currentImg.contains('images.unsplash.com');
+        if (!needsHydration) continue;
+
+        final title = (act['title'] as String? ?? '').trim();
+        if (title.isEmpty) continue;
+        final loc = (act['location'] as String? ?? widget.destination).trim();
+
+        tasks.add(() async {
+          try {
+            final photo = await PlacesService.resolveVerifiedPlacePhoto(title, loc);
+            if (photo != null && (photo['url'] ?? '').isNotEmpty) {
+              act['image'] = photo['url'];
+              act['image_attribution'] = photo['attribution'];
+            } else if (currentImg.contains('images.unsplash.com')) {
+              act['image'] = '';
+            }
+          } catch (_) {}
+        }());
+      }
+    }
+
+    if (tasks.isEmpty) return;
+    await Future.wait(tasks);
+    if (mounted) setState(() {});
   }
 
   Future<void> _autoSavePlan() async {
@@ -322,7 +364,9 @@ class _TripResultScreenState extends State<TripResultScreen> {
                               Text(
                                 isAi
                                     ? 'AI-Verified Live Itinerary (${widget.itinerary['provider'] ?? 'backend'})'
-                                    : 'Saved Sample / Offline Fallback (Not Live AI)',
+                                    : (widget.isAlreadySaved && (aiErr == null || aiErr.isEmpty))
+                                        ? 'Saved Trip (Loaded from History)'
+                                        : 'Saved Sample / Offline Fallback (Not Live AI)',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 13,

@@ -12,16 +12,16 @@
  */
 
 const DEFAULT_MODELS = {
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-3.5-flash-lite',
   groq: 'llama-3.3-70b-versatile',
   huggingface: 'meta-llama/Llama-3.1-8B-Instruct',
 };
 
 const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash-lite',
   'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-  'gemini-flash-latest',
-  'gemini-2.5-flash',
 ];
 
 function getProviderKey(provider) {
@@ -152,7 +152,10 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
                 !m.name.includes('robotics')
             )
             .map((m) => m.name)
-            .sort((a, b) => (a.includes('flash') ? -1 : 1) - (b.includes('flash') ? -1 : 1));
+            .sort((a, b) => {
+              const rank = (n) => (n.includes('flash-lite') ? 0 : n.includes('flash') ? 1 : 2);
+              return rank(a) - rank(b);
+            });
           for (const dynModel of available.slice(0, 4)) {
             response = await tryGeminiModel(dynModel);
             if (response.ok) break;

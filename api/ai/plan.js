@@ -18,9 +18,9 @@ const DEFAULT_MODELS = {
 };
 
 const GEMINI_FALLBACK_MODELS = [
-  'gemini-2.0-flash',
   'gemini-2.5-flash',
-  'gemini-1.5-flash-latest',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-flash',
   'gemini-flash-latest',
 ];
 
@@ -115,7 +115,7 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
           generationConfig: genConfig,
         }),
       });
-      if (response.status !== 404) {
+      if (response.status !== 404 && response.status !== 503 && response.status !== 429) {
         break;
       }
     }

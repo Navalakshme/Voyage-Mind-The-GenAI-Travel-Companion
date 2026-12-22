@@ -150,6 +150,24 @@ class _TripResultScreenState extends State<TripResultScreen> {
         'created_at': DateTime.now().toIso8601String(),
       };
       await OfflineService.savePlannedTrip(tripData);
+      if (SupabaseService.isLoggedIn) {
+        try {
+          final existing = await SupabaseService.getSavedTrips();
+          final dup = existing.any((t) =>
+              t['source'] == widget.source &&
+              t['destination'] == widget.destination &&
+              t['title'] == tripData['title']);
+          if (!dup) {
+            await SupabaseService.saveTrip(
+              source: widget.source,
+              destination: widget.destination,
+              mode: widget.itinerary['mode'] ?? 'Car',
+              budget: (tripData['budget'] as num).toDouble(),
+              itineraryJson: widget.itinerary,
+            );
+          }
+        } catch (_) {}
+      }
       // Notify listeners (e.g. ProfileScreen) of the count change
       OfflineService.savedTripsNotifier.value++;
     } catch (_) {}

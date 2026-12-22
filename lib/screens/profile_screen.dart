@@ -110,6 +110,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
   }
 
+  Future<void> _syncLocalTripsToCloud() async {
+    if (!SupabaseService.isLoggedIn) {
+      await _loadProfileData();
+      return;
+    }
+    setState(() => _isLoading = true);
+    try {
+      final cloudTrips = await SupabaseService.getSavedTrips();
+      final localTrips = await OfflineService.getPlannedTrips();
+      final cloudKeys = cloudTrips
+          .map((t) => '${t['source']}_${t['destination']}_${t['title']}'.toLowerCase())
+          .toSet();
+      int uploaded = 0;
+      for (final t in localTrips) {
+        final key = '${t['source']}_${t['destination']}_${t['title']}'.toLowerCase();
+        if (!cloudKeys.contains(key)) {
+          final itin = t['itinerary_json'];
+          if (itin is Map<String, dynamic>) {
+            await SupabaseService.saveTrip(
+              source: t['source']?.toString() ?? '',
+              destination: t['destination']?.toString() ?? '',
+              mode: t['mode']?.toString() ?? 'Car',
+              budget: (t['budget'] as num?)?.toDouble() ?? 0,
+              itineraryJson: itin,
+            );
+            cloudKeys.add(key);
+            uploaded++;
+          }
+        }
+      }
+      await _loadProfileData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(uploaded > 0
+                ? 'Synced $uploaded local trip(s) to cloud!'
+                : 'All trips are synced with cloud.'),
+          ),
+        );
+      }
+    } catch (_) {
+      await _loadProfileData();
+    }
+  }
+
   void _logout() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -658,7 +703,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     icon: Icons.refresh_rounded,
                     color: AppColors.cardOrange,
                     label: 'Sync Data',
-                    onTap: _loadProfileData,
+                    onTap: _syncLocalTripsToCloud,
                   ),
                   _GridMenuItem(
                     icon: Icons.logout_rounded,

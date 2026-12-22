@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -445,6 +446,7 @@ class PlacesService {
       }
     } catch (_) {}
 
+    if (!kIsWeb) {
     final query = _buildOverpassQuery(lat: lat, lng: lng, category: category, radius: radius);
 
     try {
@@ -523,6 +525,7 @@ class PlacesService {
         }
       }
     } catch (_) {}
+    }
 
     // 2. Second attempt: Wikipedia GeoSearch API (Ultra-fast worldwide real places & stations)
     final wikiPlaces = await _fetchWikiGeoPlaces(lat, lng, category);
@@ -998,7 +1001,7 @@ class PlacesService {
         'address': 'Magadi Main Road, Anjananagar, Bengaluru',
         'desc': '24/7 petrol, diesel, and digital air check station with quick contactless UPI payment.',
         'rating': 4.4,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
       {
         'id': 'ewit_indianoil_fuel',
@@ -1009,7 +1012,7 @@ class PlacesService {
         'address': 'Magadi Road, near Byadarahalli Police Station, Bengaluru',
         'desc': 'Full-service fuel pump with high-speed diesel, premium petrol, and EV charging point.',
         'rating': 4.4,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
       {
         'id': 'ewit_bp_herohalli',
@@ -1020,7 +1023,7 @@ class PlacesService {
         'address': 'Magadi Main Road, Herohalli, Bengaluru',
         'desc': 'Speed petrol filling station with prompt attendant service, windshield cleaning, and digital payments.',
         'rating': 4.3,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
       {
         'id': 'srirampura_metro',
@@ -1303,7 +1306,7 @@ class PlacesService {
         'address': 'Link Road, Srirampura, Bengaluru',
         'desc': 'Full-service fuel station with digital air check and 24/7 petrol & diesel services.',
         'rating': 4.4,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
       {
         'id': 'indianoil_kuvempu',
@@ -1314,7 +1317,7 @@ class PlacesService {
         'address': 'Mahakavi Kuvempu Road, Rajajinagar border, Bengaluru',
         'desc': '24/7 petrol & diesel station with prompt attendant service and auto LPG.',
         'rating': 4.3,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
       {
         'id': 'bp_malleswaram',
@@ -1325,7 +1328,7 @@ class PlacesService {
         'address': 'Sampige Road, Malleswaram Circle, Bengaluru',
         'desc': 'Central fueling station with Speed premium petrol and quick payment checkout.',
         'rating': 4.4,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
       {
         'id': 'shell_rajajinagar',
@@ -1336,7 +1339,7 @@ class PlacesService {
         'address': 'Dr. Rajkumar Road, Rajajinagar 1st Block, Bengaluru',
         'desc': 'Premium Shell V-Power station with fast DC EV chargers and Shell Select convenience store.',
         'rating': 4.6,
-        'imageUrl': 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80',
+        'imageUrl': '',
       },
     ];
 

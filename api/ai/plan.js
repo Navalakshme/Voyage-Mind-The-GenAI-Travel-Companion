@@ -100,14 +100,16 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
   let response;
 
   if (provider === 'gemini') {
-    const modelsToTry = model
+    let modelsToTry = model
       ? [model, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== model)]
-      : GEMINI_FALLBACK_MODELS;
+      : [...GEMINI_FALLBACK_MODELS];
     const genConfig = { temperature: 0.25 };
     if (jsonMode) genConfig.responseMimeType = 'application/json';
-    for (const candidateModel of modelsToTry) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      response = await fetchWithTimeout(
+
+    const tryGeminiModel = async (candidateModel) => {
+      const cleanName = candidateModel.replace(/^models\//, '');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      return fetchWithTimeout(
         url,
         {
           method: 'POST',
@@ -119,9 +121,35 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
         },
         10000
       );
+    };
+
+    for (const candidateModel of modelsToTry) {
+      response = await tryGeminiModel(candidateModel);
       if (response.status !== 404 && response.status !== 503 && response.status !== 429) {
         break;
       }
+    }
+
+    // If static model names returned 404/503/429, dynamically discover available generateContent models
+    if (!response || response.status === 404 || response.status === 503 || response.status === 429) {
+      try {
+        const listRes = await fetchWithTimeout(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+          { method: 'GET' },
+          6000
+        );
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          const available = (listData.models || [])
+            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map((m) => m.name)
+            .sort((a, b) => (a.includes('flash') ? -1 : 1) - (b.includes('flash') ? -1 : 1));
+          for (const dynModel of available.slice(0, 4)) {
+            response = await tryGeminiModel(dynModel);
+            if (response.ok) break;
+          }
+        }
+      } catch (_) {}
     }
   } else if (provider === 'groq') {
     const payload = {

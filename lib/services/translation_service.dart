@@ -1,76 +1,42 @@
 import 'dart:convert';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
+import '../utils/app_config.dart';
 
 class TranslationService {
-  static const List<String> _models = [
-    'meta-llama/Llama-3.1-8B-Instruct',
-    'Qwen/Qwen2.5-72B-Instruct',
-    'mistralai/Mistral-7B-Instruct-v0.3',
-    'google/gemma-2-9b-it',
-  ];
-
   static Future<String> translate({
     required String text,
     required String sourceLang,
     required String targetLang,
   }) async {
-    final apiKey = dotenv.env['HUGGINGFACE_API_KEY'] ?? '';
+    try {
+      final url = Uri.parse('${AppConfig.apiBaseUrl}/api/ai/plan');
+      final response = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'task': 'translate',
+              'systemPrompt':
+                  'You are a professional multilingual translator. Translate the user input accurately from $sourceLang to $targetLang. Output ONLY the translated text without quotes, notes, or explanations.',
+              'userPrompt': text.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
 
-    if (apiKey.isNotEmpty) {
-      final url = Uri.parse('https://router.huggingface.co/v1/chat/completions');
-
-      for (final model in _models) {
-        try {
-          final response = await http
-              .post(
-                url,
-                headers: {
-                  'Authorization': 'Bearer $apiKey',
-                  'Content-Type': 'application/json',
-                },
-                body: jsonEncode({
-                  'model': model,
-                  'messages': [
-                    {
-                      'role': 'system',
-                      'content':
-                          'You are a professional multilingual translator. Translate the user input accurately from $sourceLang to $targetLang. Output ONLY the translated text without quotes, notes, or explanations.',
-                    },
-                    {
-                      'role': 'user',
-                      'content': text.trim(),
-                    }
-                  ],
-                  'max_tokens': 300,
-                  'temperature': 0.2,
-                }),
-              )
-              .timeout(const Duration(seconds: 10));
-
-          if (response.statusCode == 200) {
-            final data = jsonDecode(response.body);
-            if (data is Map &&
-                data['choices'] is List &&
-                (data['choices'] as List).isNotEmpty) {
-              final reply =
-                  data['choices'][0]['message']['content'] as String? ?? '';
-              if (reply.trim().isNotEmpty) {
-                return reply.trim();
-              }
-            }
-          }
-        } catch (_) {
-          continue;
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final reply = data['text']?.toString() ?? '';
+        if (reply.trim().isNotEmpty) {
+          return reply.trim();
         }
       }
-    }
+    } catch (_) {}
 
     // Fallback dictionary for common travel phrases
     final fallback = _getQuickTranslation(text, sourceLang, targetLang);
     if (fallback != null) return fallback;
 
-    return '[$targetLang] $text';
+    return 'Translation unavailable offline ($targetLang): $text';
   }
 
   static String? _getQuickTranslation(String text, String src, String tgt) {

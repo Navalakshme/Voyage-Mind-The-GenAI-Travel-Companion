@@ -16,6 +16,17 @@ class TripPlannerState {
   static bool restAreas = false;
   static bool hasDestinationStay = false;
   static int destinationStayDays = 1;
+  static List<String> interests = ['Heritage and culture', 'Nature'];
+  static String budgetLevel = 'standard';
+  static String pace = 'balanced';
+  static bool seniorFriendly = false;
+  static bool accessibilityNeeds = false;
+  static int adults = 2;
+  static int children = 0;
+  static String childrenAges = '';
+  static double maxWalkingKm = 3.0;
+  static DateTime startDate = DateTime.now().add(const Duration(days: 1));
+  static String departureTime = '07:00 AM';
 
   static final ValueNotifier<int> changeNotifier = ValueNotifier<int>(0);
 
@@ -29,6 +40,16 @@ class TripPlannerState {
   static const String _kRest = 'planner_rest';
   static const String _kHasDestStay = 'planner_has_dest_stay';
   static const String _kDestStayDays = 'planner_dest_stay_days';
+  static const String _kInterests = 'planner_interests';
+  static const String _kBudgetLevel = 'planner_budget_level';
+  static const String _kPace = 'planner_pace';
+  static const String _kSenior = 'planner_senior';
+  static const String _kAccess = 'planner_access';
+  static const String _kAdults = 'planner_adults';
+  static const String _kChildren = 'planner_children';
+  static const String _kChildrenAges = 'planner_children_ages';
+  static const String _kMaxWalk = 'planner_max_walk';
+  static const String _kDepTime = 'planner_dep_time';
 
   static void notifyChanges() {
     changeNotifier.value++;
@@ -48,6 +69,16 @@ class TripPlannerState {
       await prefs.setBool(_kRest, restAreas);
       await prefs.setBool(_kHasDestStay, hasDestinationStay);
       await prefs.setInt(_kDestStayDays, destinationStayDays);
+      await prefs.setStringList(_kInterests, interests);
+      await prefs.setString(_kBudgetLevel, budgetLevel);
+      await prefs.setString(_kPace, pace);
+      await prefs.setBool(_kSenior, seniorFriendly);
+      await prefs.setBool(_kAccess, accessibilityNeeds);
+      await prefs.setInt(_kAdults, adults);
+      await prefs.setInt(_kChildren, children);
+      await prefs.setString(_kChildrenAges, childrenAges);
+      await prefs.setDouble(_kMaxWalk, maxWalkingKm);
+      await prefs.setString(_kDepTime, departureTime);
     } catch (_) {}
   }
 
@@ -64,6 +95,16 @@ class TripPlannerState {
       final ra = prefs.getBool(_kRest);
       final hds = prefs.getBool(_kHasDestStay);
       final dsd = prefs.getInt(_kDestStayDays);
+      final ints = prefs.getStringList(_kInterests);
+      final bl = prefs.getString(_kBudgetLevel);
+      final pc = prefs.getString(_kPace);
+      final sr = prefs.getBool(_kSenior);
+      final ac = prefs.getBool(_kAccess);
+      final ad = prefs.getInt(_kAdults);
+      final ch = prefs.getInt(_kChildren);
+      final ca = prefs.getString(_kChildrenAges);
+      final mw = prefs.getDouble(_kMaxWalk);
+      final dt = prefs.getString(_kDepTime);
 
       if (s != null && s.isNotEmpty) source = s;
       if (d != null && d.isNotEmpty) destination = d;
@@ -75,6 +116,16 @@ class TripPlannerState {
       if (ra != null) restAreas = ra;
       if (hds != null) hasDestinationStay = hds;
       if (dsd != null && dsd > 0) destinationStayDays = dsd;
+      if (ints != null) interests = ints;
+      if (bl != null) budgetLevel = bl;
+      if (pc != null) pace = pc;
+      if (sr != null) seniorFriendly = sr;
+      if (ac != null) accessibilityNeeds = ac;
+      if (ad != null && ad > 0) adults = ad;
+      if (ch != null && ch >= 0) children = ch;
+      if (ca != null) childrenAges = ca;
+      if (mw != null && mw > 0) maxWalkingKm = mw;
+      if (dt != null && dt.isNotEmpty) departureTime = dt;
 
       changeNotifier.value++;
     } catch (_) {}
@@ -103,6 +154,36 @@ class _HomeScreenState extends State<HomeScreen>
   bool _foodStops = true;
   bool _restAreas = false;
   bool _isLoading = false;
+  List<String> _selectedInterests = List<String>.from(TripPlannerState.interests);
+  String _budgetLevel = TripPlannerState.budgetLevel;
+  String _pace = TripPlannerState.pace;
+  bool _seniorFriendly = TripPlannerState.seniorFriendly;
+  bool _accessibilityNeeds = TripPlannerState.accessibilityNeeds;
+  int _adults = TripPlannerState.adults;
+  int _children = TripPlannerState.children;
+  final TextEditingController _childrenAgesCtrl =
+      TextEditingController(text: TripPlannerState.childrenAges);
+  double _maxWalkingKm = TripPlannerState.maxWalkingKm;
+  DateTime _startDate = TripPlannerState.startDate;
+  String _departureTime = TripPlannerState.departureTime;
+
+  static const List<Map<String, dynamic>> _interestOptions = [
+    {'label': 'Family', 'icon': Icons.family_restroom_rounded},
+    {'label': 'Kids friendly', 'icon': Icons.child_care_rounded},
+    {'label': 'Adventure', 'icon': Icons.hiking_rounded},
+    {'label': 'Devotional', 'icon': Icons.temple_hindu_rounded},
+    {'label': 'Nature', 'icon': Icons.park_rounded},
+    {'label': 'Romantic', 'icon': Icons.favorite_rounded},
+    {'label': 'Heritage and culture', 'icon': Icons.account_balance_rounded},
+    {'label': 'Food exploration', 'icon': Icons.restaurant_menu_rounded},
+    {'label': 'Beach', 'icon': Icons.beach_access_rounded},
+    {'label': 'Camping', 'icon': Icons.cabin_rounded},
+    {'label': 'Photography', 'icon': Icons.camera_alt_rounded},
+    {'label': 'Shopping', 'icon': Icons.shopping_bag_rounded},
+    {'label': 'Relaxation', 'icon': Icons.spa_rounded},
+    {'label': 'Solo travel', 'icon': Icons.backpack_rounded},
+    {'label': 'Wildlife', 'icon': Icons.pets_rounded},
+  ];
 
   @override
   bool get wantKeepAlive => true;
@@ -221,6 +302,17 @@ class _HomeScreenState extends State<HomeScreen>
         scenicStops: _scenicStops,
         foodStops: _foodStops,
         restAreas: _restAreas,
+        interests: _selectedInterests,
+        budgetLevel: _budgetLevel,
+        pace: _pace,
+        seniorFriendly: _seniorFriendly,
+        accessibilityNeeds: _accessibilityNeeds,
+        adults: _adults,
+        children: _children,
+        childrenAges: _childrenAgesCtrl.text.trim(),
+        maxWalkingKm: _maxWalkingKm,
+        startDate: _startDate,
+        departureTime: _departureTime,
       );
 
       if (mounted) {
@@ -1004,6 +1096,348 @@ class _HomeScreenState extends State<HomeScreen>
                                     TripPlannerState.saveToStorage();
                                   });
                                 },
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        // ── Travel Interests (Multi-Select) ─────────────────
+                        const Text(
+                          'Travel Interests (Select as many as needed)',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: _interestOptions.map((opt) {
+                            final label = opt['label'] as String;
+                            final icon = opt['icon'] as IconData;
+                            final selected = _selectedInterests.contains(label);
+                            return FilterChip(
+                              selected: selected,
+                              avatar: Icon(
+                                icon,
+                                size: 16,
+                                color: selected ? Colors.white : AppColors.primary,
+                              ),
+                              label: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: selected ? Colors.white : AppColors.textPrimary,
+                                ),
+                              ),
+                              selectedColor: AppColors.primary,
+                              backgroundColor: Colors.white,
+                              checkmarkColor: Colors.white,
+                              side: BorderSide(
+                                color: selected
+                                    ? AppColors.primary
+                                    : AppColors.divider,
+                              ),
+                              onSelected: (val) {
+                                setState(() {
+                                  if (val) {
+                                    _selectedInterests.add(label);
+                                  } else {
+                                    _selectedInterests.remove(label);
+                                  }
+                                  TripPlannerState.interests =
+                                      List<String>.from(_selectedInterests);
+                                  TripPlannerState.saveToStorage();
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        // ── Group, Dates, Pace & Accessibility ──────────────
+                        const Text(
+                          'Trip Style, Group & Schedule',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: AppColors.shadow,
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Start Date & Departure Time
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                                      label: Text(
+                                        'Start: ${_startDate.day}/${_startDate.month}/${_startDate.year}',
+                                        style: const TextStyle(fontSize: 12.5),
+                                      ),
+                                      onPressed: () async {
+                                        final picked = await showDatePicker(
+                                          context: context,
+                                          initialDate: _startDate,
+                                          firstDate: DateTime.now(),
+                                          lastDate: DateTime.now().add(const Duration(days: 365)),
+                                        );
+                                        if (picked != null && mounted) {
+                                          setState(() {
+                                            _startDate = picked;
+                                            TripPlannerState.startDate = picked;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      value: _departureTime,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Departure',
+                                        isDense: true,
+                                        border: OutlineInputBorder(),
+                                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      ),
+                                      items: const [
+                                        '05:30 AM',
+                                        '07:00 AM',
+                                        '09:00 AM',
+                                        '12:00 PM',
+                                        '04:00 PM',
+                                        '08:00 PM',
+                                      ]
+                                          .map((t) => DropdownMenuItem(value: t, child: Text(t, style: const TextStyle(fontSize: 12.5))))
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setState(() {
+                                            _departureTime = v;
+                                            TripPlannerState.departureTime = v;
+                                            TripPlannerState.saveToStorage();
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Budget Level & Travel Pace
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      value: _budgetLevel,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Budget Level',
+                                        isDense: true,
+                                        border: OutlineInputBorder(),
+                                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(value: 'budget', child: Text('Budget', style: TextStyle(fontSize: 13))),
+                                        DropdownMenuItem(value: 'standard', child: Text('Standard', style: TextStyle(fontSize: 13))),
+                                        DropdownMenuItem(value: 'luxury', child: Text('Luxury', style: TextStyle(fontSize: 13))),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setState(() {
+                                            _budgetLevel = v;
+                                            TripPlannerState.budgetLevel = v;
+                                            TripPlannerState.saveToStorage();
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      value: _pace,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Travel Pace',
+                                        isDense: true,
+                                        border: OutlineInputBorder(),
+                                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(value: 'relaxed', child: Text('Relaxed', style: TextStyle(fontSize: 13))),
+                                        DropdownMenuItem(value: 'balanced', child: Text('Balanced', style: TextStyle(fontSize: 13))),
+                                        DropdownMenuItem(value: 'packed', child: Text('Packed', style: TextStyle(fontSize: 13))),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setState(() {
+                                            _pace = v;
+                                            TripPlannerState.pace = v;
+                                            TripPlannerState.saveToStorage();
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Adults & Children steppers
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text('Adults:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              icon: const Icon(Icons.remove_circle_outline, size: 20),
+                                              onPressed: _adults > 1
+                                                  ? () => setState(() {
+                                                        _adults--;
+                                                        TripPlannerState.adults = _adults;
+                                                        TripPlannerState.saveToStorage();
+                                                      })
+                                                  : null,
+                                            ),
+                                            Text('$_adults', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                            IconButton(
+                                              icon: const Icon(Icons.add_circle_outline, size: 20),
+                                              onPressed: () => setState(() {
+                                                _adults++;
+                                                TripPlannerState.adults = _adults;
+                                                TripPlannerState.saveToStorage();
+                                              }),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text('Children:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              icon: const Icon(Icons.remove_circle_outline, size: 20),
+                                              onPressed: _children > 0
+                                                  ? () => setState(() {
+                                                        _children--;
+                                                        TripPlannerState.children = _children;
+                                                        TripPlannerState.saveToStorage();
+                                                      })
+                                                  : null,
+                                            ),
+                                            Text('$_children', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                            IconButton(
+                                              icon: const Icon(Icons.add_circle_outline, size: 20),
+                                              onPressed: () => setState(() {
+                                                _children++;
+                                                TripPlannerState.children = _children;
+                                                TripPlannerState.saveToStorage();
+                                              }),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              // Conditional Children's Ages input
+                              if (_children > 0) ...[
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: _childrenAgesCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: "Children's ages (e.g. 5, 9)",
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (v) {
+                                    TripPlannerState.childrenAges = v;
+                                    TripPlannerState.saveToStorage();
+                                  },
+                                ),
+                              ],
+
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Max walking per stop:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                  Text('${_maxWalkingKm.toStringAsFixed(1)} km', style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700)),
+                                ],
+                              ),
+                              Slider(
+                                value: _maxWalkingKm.clamp(0.5, 10.0),
+                                min: 0.5,
+                                max: 10.0,
+                                divisions: 19,
+                                activeColor: AppColors.primary,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _maxWalkingKm = v;
+                                    TripPlannerState.maxWalkingKm = v;
+                                    TripPlannerState.saveToStorage();
+                                  });
+                                },
+                              ),
+
+                              SwitchListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Senior-friendly pace & minimal stairs', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                value: _seniorFriendly,
+                                activeColor: AppColors.primary,
+                                onChanged: (v) => setState(() {
+                                  _seniorFriendly = v;
+                                  TripPlannerState.seniorFriendly = v;
+                                  TripPlannerState.saveToStorage();
+                                }),
+                              ),
+                              SwitchListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Accessibility priority (wheelchair/ramp info)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                value: _accessibilityNeeds,
+                                activeColor: AppColors.primary,
+                                onChanged: (v) => setState(() {
+                                  _accessibilityNeeds = v;
+                                  TripPlannerState.accessibilityNeeds = v;
+                                  TripPlannerState.saveToStorage();
+                                }),
                               ),
                             ],
                           ),

@@ -39,7 +39,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-    - .env
 
 flutter_launcher_icons:
   android: "ic_launcher"

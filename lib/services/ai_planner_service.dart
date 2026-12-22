@@ -1,16 +1,10 @@
 import 'dart:convert';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
+import '../utils/app_config.dart';
 import 'offline_service.dart';
+import 'places_service.dart';
 
 class AIPlannerService {
-  // Ordered list of Hugging Face inference models to try
-  static const List<String> _models = [
-    'meta-llama/Llama-3.1-8B-Instruct',
-    'Qwen/Qwen2.5-72B-Instruct',
-    'mistralai/Mistral-7B-Instruct-v0.3',
-    'google/gemma-2-9b-it',
-  ];
 
   /// Sanitizes any image URL, routing Wikipedia/Wikimedia URLs through high-speed CDN to guarantee 200 OK & CORS compliance on web
   static String sanitizeImageUrl(String? url) {
@@ -106,45 +100,47 @@ class AIPlannerService {
     'nagarbhavi': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2F8%2F89%2FNew-Outer-Ring-Road-Nagarbhavi-Circle.jpg%2F960px-New-Outer-Ring-Road-Nagarbhavi-Circle.jpg',
   };
 
-  /// Retrieves an authentic photograph URL matching the place name or category
+  /// Retrieves a verified landmark photograph URL only if it matches a known landmark.
+  /// Returns empty string when no reliable place-specific match exists so UI displays "Photo unavailable".
   static String getPlaceImage(String title, [String? location, String? category]) {
     final tLower = title.toLowerCase();
     final locLower = (location ?? '').toLowerCase();
-    final catLower = (category ?? '').toLowerCase();
 
-    // Check specific name matches in verified database
     for (final entry in verifiedPlacePhotos.entries) {
       if (tLower.contains(entry.key) || locLower.contains(entry.key)) {
         return entry.value;
       }
     }
-
-    // Category fallbacks with high-quality real photography
-    if (catLower.contains('food') || catLower.contains('restaurant') || tLower.contains('breakfast') || tLower.contains('dosa') || tLower.contains('lunch') || tLower.contains('dinner') || tLower.contains('cafe') || tLower.contains('idli') || tLower.contains('biryani') || tLower.contains('hotel')) {
-      if (tLower.contains('biryani') || tLower.contains('chicken') || tLower.contains('non-veg')) {
-        return 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=900&auto=format&fit=crop&q=80';
-      }
-      if (tLower.contains('coffee') || tLower.contains('tea') || tLower.contains('cafe')) {
-        return 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=900&auto=format&fit=crop&q=80';
-      }
-      return 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=900&auto=format&fit=crop&q=80';
-    }
-    if (catLower.contains('hotel') || catLower.contains('stay') || catLower.contains('residency') || catLower.contains('check-in') || catLower.contains('resort')) {
-      return 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=900&auto=format&fit=crop&q=80';
-    }
-    if (catLower.contains('scenic') || catLower.contains('view') || catLower.contains('lake') || catLower.contains('point') || catLower.contains('hill') || catLower.contains('park') || catLower.contains('nature')) {
-      return 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=900&auto=format&fit=crop&q=80';
-    }
-    if (catLower.contains('transit') || catLower.contains('transport') || catLower.contains('drive') || catLower.contains('highway') || catLower.contains('flight') || catLower.contains('train') || catLower.contains('metro') || catLower.contains('bus')) {
-      return 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=900&auto=format&fit=crop&q=80';
-    }
-    if (catLower.contains('fuel') || catLower.contains('petrol') || catLower.contains('gas')) {
-      return 'https://images.unsplash.com/photo-1508873696983-2df5703bc20d?w=900&auto=format&fit=crop&q=80';
-    }
-
-    return 'https://images.unsplash.com/photo-1599661046289-e31897846e41?w=900&auto=format&fit=crop&q=80';
+    return '';
   }
 
+  /// Fetches real geocoded coordinates, OSRM road route, and candidate attractions from /api/route
+  static Future<Map<String, dynamic>?> fetchRealRouteContext({
+    required String source,
+    required String destination,
+    required String mode,
+  }) async {
+    try {
+      final url = Uri.parse('${AppConfig.apiBaseUrl}/api/route');
+      final res = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'source': source,
+              'destination': destination,
+              'mode': mode,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Generates a realistic, preference-aware itinerary via the secure backend AI proxy.
   static Future<Map<String, dynamic>> generateItinerary({
     required String source,
     required String destination,
@@ -155,200 +151,175 @@ class AIPlannerService {
     required bool scenicStops,
     required bool foodStops,
     required bool restAreas,
+    List<String> interests = const [],
+    String budgetLevel = 'standard',
+    String pace = 'balanced',
+    bool seniorFriendly = false,
+    bool accessibilityNeeds = false,
+    int adults = 2,
+    int children = 0,
+    String childrenAges = '',
+    double maxWalkingKm = 3.0,
+    DateTime? startDate,
+    String departureTime = '07:00 AM',
   }) async {
-    final stayDetail = (destinationStayDays != null && destinationStayDays > 0)
-        ? '''
-- DESTINATION EXPLORATION REQUIREMENT:
-  The traveler specifically wants $destinationStayDays days dedicated to exploring INSIDE $destination itself (sightseeing, local food, cultural highlights, and local markets).
-  The remaining ${days - destinationStayDays > 0 ? days - destinationStayDays : 1} day(s) should cover the travel journey from $source to $destination with notable stops and scenic viewpoints along the route.
-'''
-        : '''
-- ROUTE & DESTINATION:
-  Balanced itinerary distributing activities across the journey from $source to $destination and key attractions upon arrival.
-''';
+    final checkedAt = DateTime.now().toIso8601String();
+    final effectiveStart = startDate ?? DateTime.now().add(const Duration(days: 1));
+    final startDateStr =
+        '${effectiveStart.year}-${effectiveStart.month.toString().padLeft(2, '0')}-${effectiveStart.day.toString().padLeft(2, '0')}';
 
-    final transitAdvisoryGuideline = '''
-TRANSIT FEASIBILITY & ADVISORY RULE:
-- For long distance road journeys (e.g., Bengaluru to Mumbai is ~985 km, taking 16-18 hours driving):
-  Do NOT claim the user can leave in the morning and reach in the afternoon! It is practically impossible.
-  You MUST include an advisory explaining the distance, divide the journey with an overnight halt (e.g. Kolhapur/Belagavi), and detail real highway pitstops.
-- If the traveler chose 'Flight' to a destination or rural area/village/town that has NO commercial airport (e.g., Ooty, Wayanad, Manali, Hampi, Munnar, Mahabaleshwar):
-  You MUST provide a clear "transit_advisory" string explaining the nearest commercial airport and road transfer.
-- If the traveler chose 'Train' to a location with no railway station:
-  Provide a "transit_advisory" explaining the nearest railway junction and the road transfer needed.
-''';
+    // 1. Fetch real route & verified candidate places before asking AI
+    final routeCtx = await fetchRealRouteContext(
+      source: source,
+      destination: destination,
+      mode: mode,
+    );
 
-    final systemPrompt = '''
-You are an expert, meticulous AI travel planner specializing in Indian highways and inter-city travel.
-Generate a realistic, highly detailed, step-by-step travel itinerary from $source to $destination for exactly $days days.
-Mode of Transport: $mode | Total Budget: ₹${budget.toInt()}.
-Preferences:
-- Total trip duration: $days days
-$stayDetail
-- Scenic stops: $scenicStops
-- Food stops: $foodStops
-- Rest areas: $restAreas
-
-$transitAdvisoryGuideline
-
-CRITICAL REALISM & HIGHWAY FEASIBILITY RULES:
-1. GEOGRAPHIC REALISM & DISTANCE:
-   - Check real road distance! For example, Bengaluru to Mumbai is ~985 km via NH 48 (16–18 hours pure driving). It is PHYSICALLY IMPOSSIBLE to leave in the morning and casually arrive by car on the same afternoon.
-   - For road trips > 450 km:
-     Split the drive into realistic days with genuine midway towns (e.g., Chitradurga, Davanagere, Hubballi, Belagavi, Kolhapur, Pune, Lonavala).
-     Include an overnight midway halt if driving distance exceeds 500-600 km.
-2. SPECIFIC PLACE NAMES & STOPS:
-   - NEVER use generic placeholders like "Start Journey", "Popular highway restaurant", "Scenic viewpoint", "Arrival at destination".
-   - You MUST give the EXACT place name (e.g., "Chitradurga Fort (Seven-Ringed Fortress)", "Sri Guru Kottureshwara Benne Dosa (Davanagere)", "Shri Mahalakshmi Temple (Kolhapur)", "Lonavala Tiger Point", "Gateway of India & Elephanta Ferry (Mumbai)").
-3. ITEMIZED COSTS:
-   - Every single activity MUST specify a realistic estimated cost in Indian Rupees (e.g. "cost": "₹250 (Breakfast)", "cost": "₹50 (Entry Ticket)", "cost": "₹2,500 (Overnight Hotel Stay)", "cost": "₹1,800 (Fuel & Highway Tolls)", "cost": "Free").
-4. LOCATION SPECIFICATION:
-   - Every activity MUST specify the exact town/city/highway location (e.g., "location": "Chitradurga, Karnataka (NH 48)", "location": "Kolhapur, Maharashtra", "location": "South Mumbai, Maharashtra").
-5. CATEGORY:
-   - Category should be one of: "Attraction", "Food", "Stay", "Transit", "Scenic".
-
-Return the response STRICTLY as a raw JSON object matching this exact structure, with NO markdown formatting, NO backticks, and NO conversational filler:
-{
-  "title": "$days-Day Trip from $source to $destination",
-  "budget": "₹${budget.toInt()}",
-  "mode": "$mode",
-  "transit_advisory": "String advisory if direct flight/train is unavailable or if highway distance requires multi-day split, otherwise null",
-  "days": [
-    {
-      "day": 1,
-      "title": "Departure & Route Experience",
-      "activities": [
-        {
-          "time": "06:30 AM",
-          "title": "Exact Place / Activity Name",
-          "location": "City or Highway Corridor",
-          "category": "Attraction | Food | Stay | Transit | Scenic",
-          "cost": "₹XXX (Expense breakdown)",
-          "description": "Specific details of what to see, do, or taste."
-        }
-      ]
-    }
-  ]
-}
-IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" numbers from 1 to $days.
-''';
-
-    final geminiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
-    final apiKey = dotenv.env['HUGGINGFACE_API_KEY'] ?? '';
-
-    // If Gemini API Key is available, try Gemini 1.5 Flash
-    if (geminiKey.isNotEmpty) {
-      try {
-        final geminiUrl = Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$geminiKey');
-        final res = await http.post(
-          geminiUrl,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [
-              {
-                'parts': [
-                  {
-                    'text':
-                        '$systemPrompt\nGenerate the realistic $days-day itinerary from $source to $destination by $mode.'
-                  }
-                ]
-              }
-            ],
-            'generationConfig': {
-              'temperature': 0.3,
-              'responseMimeType': 'application/json',
-            }
-          }),
-        ).timeout(const Duration(seconds: 15));
-
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final candidates = data['candidates'] as List?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final text = candidates[0]['content']?['parts']?[0]?['text'] as String?;
-            if (text != null && text.trim().isNotEmpty) {
-              final parsed = _parseItineraryJson(
-                text,
-                source: source,
-                destination: destination,
-                mode: mode,
-                budget: budget,
-                days: days,
-                destinationStayDays: destinationStayDays,
-              );
-              if (parsed != null && _isPlanRealistic(parsed, source, destination, mode)) {
-                _enrichActivitiesWithImages(parsed);
-                await _cacheAndSave(parsed, source, destination, mode, budget);
-                return parsed;
-              }
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    // If Hugging Face API key is available, try the online models with quick timeouts
-    if (apiKey.isNotEmpty) {
-      final url = Uri.parse('https://router.huggingface.co/v1/chat/completions');
-
-      for (final model in _models) {
-        try {
-          final response = await http
-              .post(
-                url,
-                headers: {
-                  'Authorization': 'Bearer $apiKey',
-                  'Content-Type': 'application/json',
-                },
-                body: jsonEncode({
-                  'model': model,
-                  'messages': [
-                    {'role': 'system', 'content': systemPrompt},
-                    {
-                      'role': 'user',
-                      'content':
-                          'Generate the realistic $days-day itinerary from $source to $destination by $mode.'
-                    }
-                  ],
-                  'max_tokens': 2000,
-                  'temperature': 0.3,
-                }),
-              )
-              .timeout(const Duration(seconds: 14));
-
-          if (response.statusCode == 200) {
-            final responseData = jsonDecode(response.body);
-            if (responseData is Map &&
-                responseData['choices'] is List &&
-                (responseData['choices'] as List).isNotEmpty) {
-              final content =
-                  responseData['choices'][0]['message']['content'] ?? '';
-              if (content.toString().trim().isNotEmpty) {
-                final parsed = _parseItineraryJson(
-                  content.toString(),
-                  source: source,
-                  destination: destination,
-                  mode: mode,
-                  budget: budget,
-                  days: days,
-                  destinationStayDays: destinationStayDays,
-                );
-                if (parsed != null && _isPlanRealistic(parsed, source, destination, mode)) {
-                  _enrichActivitiesWithImages(parsed);
-                  await _cacheAndSave(parsed, source, destination, mode, budget);
-                  return parsed;
-                }
-              }
-            }
-          }
-        } catch (_) {
-          continue;
-        }
+    final routeSummary = StringBuffer();
+    if (routeCtx != null) {
+      final r = routeCtx['route'] as Map<String, dynamic>?;
+      if (r != null) {
+        routeSummary.writeln(
+            'VERIFIED OSRM ROAD ROUTE: ${r['distanceKm']} km (~${r['durationMinutes']} mins pure driving).');
+      }
+      final enRoute = (routeCtx['enRouteStops'] as List<dynamic>?) ?? [];
+      if (enRoute.isNotEmpty) {
+        routeSummary.writeln(
+            'VERIFIED EN-ROUTE STOPS (Wikipedia/OSM): ${enRoute.take(8).map((e) => e['name']).join(', ')}.');
+      }
+      final destPlaces = (routeCtx['destinationPlaces'] as List<dynamic>?) ?? [];
+      if (destPlaces.isNotEmpty) {
+        routeSummary.writeln(
+            'VERIFIED DESTINATION CANDIDATE PLACES: ${destPlaces.take(14).map((e) => e['name']).join(', ')}.');
       }
     }
 
-    // High-quality local smart generator fallback (never fails, 0 latency, 100% geographically realistic)
+    final interestsText = interests.isEmpty ? 'General Sightseeing' : interests.join(', ');
+    final groupText = children > 0
+        ? '$adults adult(s), $children child(ren)${childrenAges.isNotEmpty ? ' (ages: $childrenAges)' : ''}'
+        : '$adults adult(s), no children';
+
+    final stayDetail = (destinationStayDays != null && destinationStayDays > 0)
+        ? 'Dedicate $destinationStayDays day(s) to exploring inside $destination; remaining ${days - destinationStayDays > 0 ? days - destinationStayDays : 1} day(s) for transit & route stops.'
+        : 'Distribute transit and exploration realistically across all $days days.';
+
+    final systemPrompt = '''
+You are VoyageMind, a meticulous, realistic travel planner.
+Generate a structured $days-day itinerary from $source to $destination starting on $startDateStr at $departureTime.
+Transport Mode: $mode | Total Budget: ₹${budget.toInt()} ($budgetLevel tier).
+Group: $groupText.
+Selected Interests: $interestsText.
+Travel Pace: $pace | Max comfortable walking per stop: ${maxWalkingKm.toStringAsFixed(1)} km.
+Senior-friendly needed: $seniorFriendly | Accessibility priority: $accessibilityNeeds.
+Stops requested: Scenic=$scenicStops, Food=$foodStops, Rest areas=$restAreas.
+$stayDetail
+
+${routeSummary.toString()}
+
+CRITICAL ACCURACY & SAFETY RULES:
+1. USE VERIFIED PLACES & REALISTIC TIMING:
+   - Prefer the verified candidate places listed above and real well-known landmarks along the corridor.
+   - Respect departure time ($departureTime), driving/transit times, opening hours, meal breaks, and rest breaks.
+   - For Train, Bus, or Flight journeys, do NOT insert arbitrary highway car-trip stops; align with station/airport transfers and destination exploration.
+   - For road trips > 450 km, split the drive with realistic midway towns and overnight halts.
+2. NEVER INVENT LIVE SCHEDULES, FARES, OR IMAGE URLS:
+   - Do NOT invent specific fake train numbers, flight numbers, or claim live seat availability. Label transit/ticket costs clearly as "Estimate" (e.g., "₹900–₹1,400 (Estimated Rail Fare)").
+   - Do NOT include any imageUrl field.
+3. PREFERENCE ADAPTATION:
+   - Kids friendly: age-appropriate stops, shorter travel stretches, meal/rest breaks.
+   - Devotional: temples/shrines with typical darshan hours & booking notes.
+   - Adventure/Wildlife: note season/experience/safari permit requirements.
+   - Senior-friendly/Accessibility: slower pace, shorter walks, note wheelchair/access status ("Accessible" or "Accessibility unknown — verify locally").
+   - Briefly explain in "reason" why each stop fits the user's preferences.
+
+Return STRICTLY raw JSON (no markdown, no backticks) matching:
+{
+  "title": "$days-Day $mode Trip from $source to $destination",
+  "budget": "₹${budget.toInt()}",
+  "mode": "$mode",
+  "transit_advisory": "String advisory on road distance, airport/rail transfer, or null",
+  "fare_estimate": "Estimated transport fare/fuel range for $mode",
+  "days": [
+    {
+      "day": 1,
+      "date": "$startDateStr",
+      "title": "Day summary",
+      "activities": [
+        {
+          "time": "07:00 AM",
+          "duration": "1 hr 30 mins",
+          "travel_to_next": "25 mins by $mode",
+          "title": "Exact Place Name",
+          "location": "Town/City",
+          "category": "Attraction | Food | Stay | Transit | Scenic | Devotional | Nature | Adventure",
+          "cost": "₹250 (Estimate)",
+          "cost_type": "Estimate | Free | Unknown",
+          "opening_hours": "06:00 AM – 08:00 PM (or Unknown)",
+          "booking_info": "No advance booking / Check official portal",
+          "accessibility_note": "Wheelchair accessible / Unknown — verify locally",
+          "reason": "Fits selected preference(s)",
+          "description": "What to see, do, or eat."
+        }
+      ],
+      "optional_alternatives": ["Optional stop if time permits"]
+    }
+  ]
+}
+''';
+
+    String? aiError;
+    try {
+      final url = Uri.parse('${AppConfig.apiBaseUrl}/api/ai/plan');
+      final res = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'task': 'itinerary',
+              'source': source,
+              'destination': destination,
+              'days': days,
+              'mode': mode,
+              'systemPrompt': systemPrompt,
+              'userPrompt':
+                  'Create the $days-day itinerary from $source to $destination ($mode, $budgetLevel, $pace pace, interests: $interestsText).',
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final rawItinerary = data['itinerary'];
+        if (rawItinerary is Map<String, dynamic> &&
+            _isPlanRealistic(rawItinerary, source, destination, mode)) {
+          rawItinerary['source_type'] = 'ai_verified';
+          rawItinerary['provider'] = data['provider'];
+          rawItinerary['model'] = data['model'];
+          rawItinerary['checked_at'] = data['checked_at'] ?? checkedAt;
+          if (routeCtx != null) {
+            rawItinerary['route_context'] = {
+              'source': routeCtx['source'],
+              'destination': routeCtx['destination'],
+              'route': routeCtx['route'],
+            };
+          }
+          await _enrichActivitiesWithImages(rawItinerary);
+          await _cacheAndSave(rawItinerary, source, destination, mode, budget);
+          return rawItinerary;
+        }
+      } else {
+        try {
+          final errBody = jsonDecode(res.body);
+          aiError = errBody['error']?.toString() ?? 'AI service returned HTTP ${res.statusCode}';
+        } catch (_) {
+          aiError = 'AI service returned HTTP ${res.statusCode}';
+        }
+      }
+    } catch (e) {
+      aiError = 'Could not reach AI backend ($e)';
+    }
+
+    // Clearly labelled offline / sample fallback (NEVER presented as newly AI-generated)
     final fallbackPlan = _generateSmartLocalItinerary(
       source: source,
       destination: destination,
@@ -359,9 +330,30 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
       scenicStops: scenicStops,
       foodStops: foodStops,
       restAreas: restAreas,
+      interests: interests,
+      budgetLevel: budgetLevel,
+      pace: pace,
+      seniorFriendly: seniorFriendly,
+      accessibilityNeeds: accessibilityNeeds,
+      startDate: effectiveStart,
+      departureTime: departureTime,
+      routeCtx: routeCtx,
     );
 
-    _enrichActivitiesWithImages(fallbackPlan);
+    fallbackPlan['source_type'] = 'saved_sample';
+    fallbackPlan['checked_at'] = checkedAt;
+    if (aiError != null) {
+      fallbackPlan['ai_error'] = aiError;
+    }
+    if (routeCtx != null) {
+      fallbackPlan['route_context'] = {
+        'source': routeCtx['source'],
+        'destination': routeCtx['destination'],
+        'route': routeCtx['route'],
+      };
+    }
+
+    await _enrichActivitiesWithImages(fallbackPlan);
     await _cacheAndSave(fallbackPlan, source, destination, mode, budget);
     return fallbackPlan;
   }
@@ -384,28 +376,48 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
     return true;
   }
 
-  /// Attaches verified real photos to every activity
-  static void _enrichActivitiesWithImages(Map<String, dynamic> plan) {
+  /// Attaches verified real photos & attribution to every activity (never lets LLM invent URLs)
+  static Future<void> _enrichActivitiesWithImages(Map<String, dynamic> plan) async {
     final days = plan['days'] as List<dynamic>? ?? [];
+    final List<Future<void>> tasks = [];
     for (final day in days) {
       if (day is Map<String, dynamic>) {
         final acts = day['activities'] as List<dynamic>? ?? [];
         for (final act in acts) {
           if (act is Map<String, dynamic>) {
-            final actImg = act['imageUrl']?.toString() ?? '';
-            final sanitized = sanitizeImageUrl(actImg);
-            if (sanitized.isNotEmpty && !sanitized.contains('placeholder')) {
-              act['imageUrl'] = sanitized;
+            final title = act['title']?.toString() ?? '';
+            final location = act['location']?.toString();
+            final category = act['category']?.toString();
+
+            final curated = getPlaceImage(title, location, category);
+            if (curated.isNotEmpty) {
+              act['imageUrl'] = curated;
+              act['imageAttribution'] = 'Wikimedia Commons';
             } else {
-              act['imageUrl'] = getPlaceImage(
-                act['title']?.toString() ?? '',
-                act['location']?.toString(),
-                act['category']?.toString(),
-              );
+              act['imageUrl'] = '';
+              // Only query Wikipedia for non-generic place names
+              if (title.trim().length > 3 &&
+                  !title.toLowerCase().contains('check-in') &&
+                  !title.toLowerCase().contains('check-out') &&
+                  !title.toLowerCase().contains('farewell') &&
+                  !title.toLowerCase().contains('arrival')) {
+                tasks.add(() async {
+                  final resolved =
+                      await PlacesService.resolveVerifiedPlacePhoto(title, location);
+                  if (resolved != null && (resolved['url'] ?? '').isNotEmpty) {
+                    act['imageUrl'] = resolved['url'];
+                    act['imageAttribution'] =
+                        resolved['attribution'] ?? 'Wikimedia Commons / Wikipedia';
+                  }
+                }());
+              }
             }
           }
         }
       }
+    }
+    if (tasks.isNotEmpty) {
+      await Future.wait(tasks.take(12));
     }
   }
 
@@ -469,6 +481,14 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
     required bool scenicStops,
     required bool foodStops,
     required bool restAreas,
+    List<String> interests = const [],
+    String budgetLevel = 'standard',
+    String pace = 'balanced',
+    bool seniorFriendly = false,
+    bool accessibilityNeeds = false,
+    DateTime? startDate,
+    String departureTime = '07:00 AM',
+    Map<String, dynamic>? routeCtx,
   }) {
     final sLower = source.toLowerCase().trim();
     final dLower = destination.toLowerCase().trim();
@@ -585,7 +605,7 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
     }
 
     // ────────────────────────────────────────────────────────────────────────
-    // GENERIC FALLBACK FOR ANY INDIAN ROUTE
+    // GENERIC FALLBACK FOR ANY INDIAN ROUTE (USES REAL ROUTE & PREFERENCES)
     // ────────────────────────────────────────────────────────────────────────
     return _buildGenericIntelligentItinerary(
       source: source,
@@ -596,6 +616,15 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
       destinationStayDays: destinationStayDays,
       isFlight: isFlight,
       isTrain: isTrain,
+      foodStops: foodStops,
+      interests: interests,
+      budgetLevel: budgetLevel,
+      pace: pace,
+      seniorFriendly: seniorFriendly,
+      accessibilityNeeds: accessibilityNeeds,
+      startDate: startDate,
+      departureTime: departureTime,
+      routeCtx: routeCtx,
     );
   }
 
@@ -2047,7 +2076,7 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
   }
 
   // ════════════════════════════════════════════════════════════════════════════
-  // GENERIC DYNAMIC REALISTIC ITINERARY FOR ANY OTHER INDIAN ROUTE
+  // DYNAMIC REALISTIC ITINERARY FOR ANY ROUTE (USES REAL ROUTE & PREFERENCES)
   // ════════════════════════════════════════════════════════════════════════════
   static Map<String, dynamic> _buildGenericIntelligentItinerary({
     required String source,
@@ -2058,174 +2087,279 @@ IMPORTANT: The "days" array MUST contain EXACTLY $days day objects, with "day" n
     int? destinationStayDays,
     required bool isFlight,
     required bool isTrain,
+    bool foodStops = true,
+    List<String> interests = const [],
+    String budgetLevel = 'standard',
+    String pace = 'balanced',
+    bool seniorFriendly = false,
+    bool accessibilityNeeds = false,
+    DateTime? startDate,
+    String departureTime = '07:00 AM',
+    Map<String, dynamic>? routeCtx,
   }) {
     final List<Map<String, dynamic>> dayList = [];
+    final isBus = mode.toLowerCase() == 'bus';
+    final isRoadPrivate = !isFlight && !isTrain && !isBus;
+    final baseDate = startDate ?? DateTime.now().add(const Duration(days: 1));
+    String dateForDay(int d) {
+      final dt = baseDate.add(Duration(days: d - 1));
+      return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+    }
 
-    // Realistic day 1
+    final routeMap = routeCtx?['route'] as Map<String, dynamic>?;
+    final distKm = (routeMap?['distanceKm'] as num?)?.toDouble();
+    final durMins = (routeMap?['durationMinutes'] as num?)?.toInt();
+    final enRouteList = (routeCtx?['enRouteStops'] as List<dynamic>?) ?? [];
+    final destPlaces = (routeCtx?['destinationPlaces'] as List<dynamic>?) ?? [];
+
+    final fareEstimate = isFlight
+        ? '₹3,500–₹7,500 (Estimated Economy Airfare — verify live airlines)'
+        : isTrain
+            ? '₹450–₹1,800 (Estimated Sleeper/3AC Rail Fare — verify IRCTC)'
+            : isBus
+                ? '₹600–₹1,500 (Estimated AC/Sleeper Bus Fare)'
+                : distKm != null
+                    ? '₹${(distKm * 8).round()}–₹${(distKm * 12).round()} (Estimated Fuel & Tolls for ${distKm.toStringAsFixed(0)} km)'
+                    : '₹1,800–₹3,500 (Estimated Fuel & Tolls)';
+
+    final hotelCost = budgetLevel == 'luxury'
+        ? '₹6,500 (Estimate — Premium Hotel)'
+        : budgetLevel == 'budget'
+            ? '₹1,400 (Estimate — Budget Stay)'
+            : '₹2,800 (Estimate — Standard Hotel)';
+
+    final interestNote = interests.isNotEmpty
+        ? 'Tailored for: ${interests.join(', ')}'
+        : 'Balanced sightseeing & local culture';
+
+    final accessNote = accessibilityNeeds || seniorFriendly
+        ? 'Prioritizes minimal walking & accessible entry — verify ramp/elevator locally'
+        : 'Standard walking access';
+
+    final transitDesc = isFlight
+        ? 'Check in at $source airport for flight to $destination. Verify live airline timings before departure.'
+        : isTrain
+            ? 'Board train from $source Railway Station towards $destination. Verify live IRCTC train timings & platform.'
+            : isBus
+                ? 'Board intercity coach from $source Bus Terminal towards $destination.'
+                : distKm != null && durMins != null
+                    ? 'Depart $source by $mode (~${distKm.toStringAsFixed(0)} km, approx. ${(durMins / 60).toStringAsFixed(1)} hrs driving).'
+                    : 'Depart $source by $mode at $departureTime.';
+
+    final List<Map<String, dynamic>> day1Acts = [
+      {
+        'time': departureTime,
+        'duration': isFlight ? '2 hrs' : (durMins != null && isRoadPrivate ? '${(durMins / 60).toStringAsFixed(1)} hrs' : 'Transit'),
+        'travel_to_next': isTrain || isFlight || isBus ? 'Station/Airport transfer' : 'Highway route',
+        'title': isFlight
+            ? 'Flight Departure: $source → $destination'
+            : isTrain
+                ? 'Train Journey: $source → $destination'
+                : isBus
+                    ? 'Bus Journey: $source → $destination'
+                    : 'Road Departure: $source → $destination',
+        'location': '$source → $destination',
+        'category': 'Transit',
+        'cost': fareEstimate,
+        'cost_type': 'Estimate',
+        'opening_hours': 'Check live schedule',
+        'booking_info': isTrain ? 'Check IRCTC for live trains & seats' : (isFlight ? 'Check Google Flights / airline' : 'No advance booking for private vehicle'),
+        'accessibility_note': accessNote,
+        'reason': 'Primary transit leg ($interestNote)',
+        'description': transitDesc,
+      },
+    ];
+
+    if (isRoadPrivate && enRouteList.isNotEmpty) {
+      final stop = enRouteList.first as Map<String, dynamic>;
+      day1Acts.add({
+        'time': '11:00 AM',
+        'duration': seniorFriendly || pace == 'relaxed' ? '1 hr 15 mins' : '45 mins',
+        'travel_to_next': 'Continue on route',
+        'title': stop['name']?.toString() ?? 'Verified En-Route Stop',
+        'location': 'En route between $source and $destination',
+        'category': 'Attraction',
+        'cost': 'Free / Nominal entry (Estimate)',
+        'cost_type': 'Estimate',
+        'opening_hours': 'Unknown — verify locally',
+        'booking_info': 'Walk-in / verify locally',
+        'accessibility_note': accessNote,
+        'reason': 'Real landmark located along your OSRM driving route',
+        'description': 'Verified stop along the $source → $destination corridor for a stretch, refreshment, and sightseeing break.',
+      });
+    } else if (isTrain || isBus) {
+      day1Acts.add({
+        'time': '12:30 PM',
+        'duration': '45 mins',
+        'travel_to_next': 'Local cab / auto at arrival',
+        'title': 'Onboard / Station Meal & Refreshment Break',
+        'location': 'En route to $destination',
+        'category': 'Food',
+        'cost': budgetLevel == 'budget' ? '₹150 (Estimate)' : '₹300 (Estimate)',
+        'cost_type': 'Estimate',
+        'opening_hours': 'Daytime service',
+        'booking_info': isTrain ? 'IRCTC e-Catering or station pantry' : 'Highway coach halt',
+        'accessibility_note': accessNote,
+        'reason': 'Scheduled meal & rest break compatible with $mode travel',
+        'description': 'Enjoy regional snacks and hydration without leaving the $mode transit schedule.',
+      });
+    }
+
+    day1Acts.addAll([
+      {
+        'time': '05:00 PM',
+        'duration': '1 hr',
+        'travel_to_next': '15 mins local cab',
+        'title': 'Arrival & Check-in at $destination',
+        'location': destination,
+        'category': 'Stay',
+        'cost': hotelCost,
+        'cost_type': 'Estimate',
+        'opening_hours': '24-hour reception (typical)',
+        'booking_info': 'Advance hotel reservation recommended',
+        'accessibility_note': accessNote,
+        'reason': 'Rest and freshen up before evening exploration',
+        'description': 'Check into your $budgetLevel accommodation in $destination and take a short rest.',
+      },
+      {
+        'time': '07:15 PM',
+        'duration': '1 hr 30 mins',
+        'travel_to_next': 'Return to hotel',
+        'title': 'Local Regional Dinner in $destination',
+        'location': '$destination Center',
+        'category': 'Food',
+        'cost': budgetLevel == 'luxury' ? '₹1,200 (Estimate)' : (budgetLevel == 'budget' ? '₹250 (Estimate)' : '₹500 (Estimate)'),
+        'cost_type': 'Estimate',
+        'opening_hours': '07:00 PM – 10:30 PM (typical)',
+        'booking_info': 'Walk-in',
+        'accessibility_note': accessNote,
+        'reason': interests.contains('Food exploration') ? 'Matches Food exploration interest' : 'Authentic local dinner',
+        'description': 'Taste authentic regional specialties in the center of $destination.',
+      },
+    ]);
+
     dayList.add({
       'day': 1,
-      'title': 'Departure from $source & Journey to $destination',
-      'activities': [
-        {
-          'time': '06:30 AM',
-          'title': isFlight
-              ? 'Board Flight from $source to $destination Airport'
-              : (isTrain
-                  ? 'Board Express Train from $source Junction'
-                  : 'Commence Highway Road Trip from $source via $mode'),
-          'location': '$source Highway Corridor',
-          'category': 'Transit',
-          'cost': isFlight ? '₹4,500 (Flight Ticket)' : (isTrain ? '₹1,200 (Train Reservation)' : '₹1,800 (Fuel & Highway Tolls)'),
-          'imageUrl': verifiedPlacePhotos['expressway']!,
-          'description': isFlight
-              ? 'Check in at departure airport for direct / connecting transit to $destination.'
-              : 'Start early morning journey by $mode to beat peak urban traffic.'
-        },
-        {
-          'time': '09:00 AM',
-          'title': 'Highway Breakfast & Refreshment Stop',
-          'location': 'Highway Rest Plaza, en route to $destination',
-          'category': 'Food',
-          'cost': '₹180 (Fresh Regional Breakfast & Tea)',
-          'imageUrl': verifiedPlacePhotos['benne dosa']!,
-          'description': 'Stop at a verified food court for hot breakfast, filter coffee, and quick car check.'
-        },
-        {
-          'time': '01:30 PM',
-          'title': 'Scenic Midway Landmark & Lunch Stop',
-          'location': 'Midway Town, en route to $destination',
-          'category': 'Attraction',
-          'cost': '₹350 (Midway Sight & Lunch)',
-          'imageUrl': verifiedPlacePhotos['chitradurga']!,
-          'description': 'Explore a notable regional cultural or geographic landmark situated along the travel corridor.'
-        },
-        {
-          'time': '05:30 PM',
-          'title': 'Arrival & Check-in at $destination Hotel',
-          'location': '$destination Center',
-          'category': 'Stay',
-          'cost': '₹2,600 (Quality Hotel Stay)',
-          'imageUrl': verifiedPlacePhotos['marine drive']!,
-          'description': 'Complete hotel check-in, unpack, freshen up, and prepare for local evening exploration.'
-        },
-        {
-          'time': '07:30 PM',
-          'title': 'Evening Town Square Walk & Welcome Dinner',
-          'location': '$destination Promenade',
-          'category': 'Food',
-          'cost': '₹450 per person',
-          'imageUrl': verifiedPlacePhotos['colaba']!,
-          'description': 'Savor authentic local delicacies and signature specialties in the vibrant center of $destination.'
-        },
-      ]
+      'date': dateForDay(1),
+      'title': 'Journey to $destination & Evening Check-in',
+      'activities': day1Acts,
+      'optional_alternatives': enRouteList.skip(1).take(2).map((e) => e['name'].toString()).toList(),
     });
 
-    // Exploration days
+    int destIdx = 0;
     for (int d = 2; d <= days; d++) {
-      if (d < days || days == 2) {
+      final isLast = d == days && days > 2;
+      if (!isLast) {
+        final acts = <Map<String, dynamic>>[];
+        final stopCount = pace == 'relaxed' || seniorFriendly ? 2 : (pace == 'packed' ? 4 : 3);
+        final times = ['09:00 AM', '11:45 AM', '03:30 PM', '06:00 PM'];
+
+        for (int s = 0; s < stopCount; s++) {
+          final candidate = destIdx < destPlaces.length ? destPlaces[destIdx++] as Map<String, dynamic> : null;
+          final placeName = candidate?['name']?.toString() ??
+              (s == 0
+                  ? '$destination Heritage Quarter'
+                  : s == 1
+                      ? '$destination Botanical Park & Viewpoint'
+                      : '$destination Local Bazaar');
+          final hours = candidate?['openingHours']?.toString() ?? 'Unknown — verify locally';
+          final wheel = candidate?['wheelchair']?.toString();
+          acts.add({
+            'time': times[s],
+            'duration': seniorFriendly || pace == 'relaxed' ? '2 hrs' : '1 hr 30 mins',
+            'travel_to_next': '15–20 mins local cab/auto',
+            'title': placeName,
+            'location': candidate?['address']?.toString() ?? destination,
+            'category': interests.contains('Devotional') && s == 0
+                ? 'Devotional'
+                : interests.contains('Nature') && s == 1
+                    ? 'Nature'
+                    : 'Attraction',
+            'cost': budgetLevel == 'budget' ? '₹50 (Estimate)' : '₹150 (Estimate)',
+            'cost_type': 'Estimate',
+            'opening_hours': hours,
+            'booking_info': 'Verify entry rules locally',
+            'accessibility_note': wheel != null ? 'Wheelchair: $wheel' : accessNote,
+            'reason': 'Verified place in $destination ($interestNote)',
+            'description': 'Explore $placeName in $destination at a comfortable $pace pace.',
+          });
+
+          if (s == 1 && foodStops) {
+            acts.add({
+              'time': '01:30 PM',
+              'duration': '1 hr 15 mins',
+              'travel_to_next': '15 mins local transit',
+              'title': 'Midday Meal & Rest Break in $destination',
+              'location': destination,
+              'category': 'Food',
+              'cost': budgetLevel == 'budget' ? '₹200 (Estimate)' : '₹450 (Estimate)',
+              'cost_type': 'Estimate',
+              'opening_hours': '12:00 PM – 03:30 PM (typical)',
+              'booking_info': 'Walk-in',
+              'accessibility_note': accessNote,
+              'reason': 'Scheduled lunch & rest break',
+              'description': 'Relaxed regional lunch break before afternoon sightseeing.',
+            });
+          }
+        }
+
         dayList.add({
           'day': d,
-          'title': 'Explore $destination — Iconic Landmarks, Heritage & Bazaars',
-          'activities': [
-            {
-              'time': '08:30 AM',
-              'title': 'Local Breakfast & Heritage Quarter Walk',
-              'location': 'Old Town, $destination',
-              'category': 'Food',
-              'cost': '₹180 (Signature Breakfast)',
-              'imageUrl': verifiedPlacePhotos['benne dosa']!,
-              'description': 'Taste local traditional morning specialties at a historic neighborhood breakfast establishment.'
-            },
-            {
-              'time': '10:00 AM',
-              'title': 'Premier Historical Landmark & Architectural Tour',
-              'location': 'Historic Center, $destination',
-              'category': 'Attraction',
-              'cost': '₹100 (Monument Entry & Guide)',
-              'imageUrl': verifiedPlacePhotos['gateway of india']!,
-              'description': 'Visit the premier UNESCO or state heritage monument in $destination with photography opportunities.'
-            },
-            {
-              'time': '01:30 PM',
-              'title': 'Signature Regional Lunch Feast in $destination',
-              'location': 'Popular Dining Lane, $destination',
-              'category': 'Food',
-              'cost': '₹400 per person',
-              'imageUrl': verifiedPlacePhotos['colaba']!,
-              'description': 'Indulge in authentic traditional thali featuring local spices, breads, and seasonal curries.'
-            },
-            {
-              'time': '04:00 PM',
-              'title': 'Scenic Nature Viewpoint / Waterfront Walk',
-              'location': 'Panoramic Ridge / Lake, $destination',
-              'category': 'Scenic',
-              'cost': '₹50 (Entry Ticket)',
-              'imageUrl': verifiedPlacePhotos['tiger point']!,
-              'description': 'Unwind at the most picturesque panoramic viewpoint overlooking $destination and surrounding hills/waterways.'
-            },
-            {
-              'time': '07:00 PM',
-              'title': 'Artisanal Craft Market & Souvenir Bazaar',
-              'location': 'Main Bazaar, $destination',
-              'category': 'Attraction',
-              'cost': '₹500 (Local crafts & spices)',
-              'imageUrl': verifiedPlacePhotos['colaba']!,
-              'description': 'Shop for authentic locally produced textiles, handicrafts, spices, and handmade souvenirs.'
-            },
-          ]
+          'date': dateForDay(d),
+          'title': 'Explore $destination ($interestNote)',
+          'activities': acts,
+          'optional_alternatives': destPlaces.skip(destIdx).take(2).map((e) => e['name'].toString()).toList(),
         });
       } else {
-        // Final Day: Wrap-up & Return
         dayList.add({
           'day': d,
-          'title': 'Final Sights in $destination & Safe Return to $source',
+          'date': dateForDay(d),
+          'title': 'Final Morning in $destination & Return to $source',
           'activities': [
             {
               'time': '08:30 AM',
-              'title': 'Farewell Breakfast & Hotel Check-out',
-              'location': '$destination',
+              'duration': '1 hr',
+              'travel_to_next': '20 mins to transit hub',
+              'title': 'Breakfast & Hotel Check-out',
+              'location': destination,
               'category': 'Food',
-              'cost': '₹180 (Breakfast)',
-              'imageUrl': verifiedPlacePhotos['benne dosa']!,
-              'description': 'Complete hotel checkout and relish one last morning specialty coffee in $destination.'
+              'cost': '₹200 (Estimate)',
+              'cost_type': 'Estimate',
+              'opening_hours': '07:30 AM – 10:30 AM',
+              'booking_info': 'Included / Walk-in',
+              'accessibility_note': accessNote,
+              'reason': 'Morning meal before return transit',
+              'description': 'Complete hotel check-out and enjoy a relaxed morning breakfast in $destination.',
             },
             {
-              'time': '10:30 AM',
-              'title': 'Last Scenic Stop / Memorial Garden Visit',
-              'location': '$destination Suburbs',
-              'category': 'Scenic',
-              'cost': '₹50 (Entry)',
-              'imageUrl': verifiedPlacePhotos['botanical garden']!,
-              'description': 'Enjoy a peaceful stroll through landscaped gardens before joining the highway or transit terminal.'
-            },
-            {
-              'time': '01:30 PM',
-              'title': 'Return Transit via $mode towards $source',
-              'location': 'Return Highway Corridor',
+              'time': '11:00 AM',
+              'duration': isFlight ? '2 hrs' : 'Return transit',
+              'travel_to_next': 'Arrival at $source',
+              'title': 'Return $mode Journey: $destination → $source',
+              'location': '$destination → $source',
               'category': 'Transit',
-              'cost': isFlight ? '₹4,500 (Return Flight)' : '₹1,800 (Return Fuel & Tolls)',
-              'imageUrl': verifiedPlacePhotos['expressway']!,
-              'description': 'Smooth return journey reflecting on great memories and photographic keepsakes.'
+              'cost': fareEstimate,
+              'cost_type': 'Estimate',
+              'opening_hours': 'Check live schedule',
+              'booking_info': isTrain ? 'Check IRCTC for return train' : (isFlight ? 'Check Google Flights' : 'Highway return'),
+              'accessibility_note': accessNote,
+              'reason': 'Return leg to $source',
+              'description': 'Return journey from $destination to $source by $mode.',
             },
-            {
-              'time': '08:00 PM',
-              'title': 'Safe Arrival Back at $source',
-              'location': '$source',
-              'category': 'Transit',
-              'cost': 'Free',
-              'imageUrl': verifiedPlacePhotos['iskcon']!,
-              'description': 'Arrive back safely at $source concluding your memorable $days-day journey.'
-            },
-          ]
+          ],
+          'optional_alternatives': <String>[],
         });
       }
     }
 
     return {
-      'title': '$days-Day Trip from $source to $destination',
+      'title': '$days-Day $mode Trip from $source to $destination',
       'budget': '₹${budget.toInt()}',
       'mode': mode,
-      'transit_advisory': null,
+      'fare_estimate': fareEstimate,
+      'transit_advisory': distKm != null && distKm > 450 && isRoadPrivate
+          ? 'Route distance is ~${distKm.toStringAsFixed(0)} km (~${((durMins ?? 0) / 60).toStringAsFixed(1)} hrs driving). Split long highway drives with rest stops.'
+          : null,
       'days': dayList.take(days).toList(),
     };
   }

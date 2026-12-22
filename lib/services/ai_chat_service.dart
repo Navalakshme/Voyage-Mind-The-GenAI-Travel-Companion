@@ -1,139 +1,35 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
+import '../utils/app_config.dart';
 import 'places_service.dart';
 
 class AIChatService {
-  static const List<String> _hfModels = [
-    'meta-llama/Llama-3.1-8B-Instruct',
-    'Qwen/Qwen2.5-72B-Instruct',
-    'mistralai/Mistral-7B-Instruct-v0.3',
-    'google/gemma-2-9b-it',
-  ];
-
   static Future<String> sendMessage(
       List<Map<String, String>> history, String userMessage) async {
-    final geminiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
-    final groqKey = dotenv.env['GROQ_API_KEY'] ?? '';
-    final hfKey = dotenv.env['HUGGINGFACE_API_KEY'] ?? '';
+    try {
+      final url = Uri.parse('${AppConfig.apiBaseUrl}/api/ai/plan');
+      final res = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'task': 'chat',
+              'systemPrompt':
+                  'You are VoyageMind, an expert personal AI travel assistant. Answer clearly in plain readable text (avoid raw ** markdown asterisks). Recommend real sights, transit guidance, local food, and safety tips.',
+              'userPrompt': userMessage,
+            }),
+          )
+          .timeout(const Duration(seconds: 16));
 
-    // 1. Try Google Gemini API if key is present
-    if (geminiKey.isNotEmpty) {
-      try {
-        final geminiUrl = Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$geminiKey');
-
-        final prompt = '''
-You are VoyageMind, an expert, enthusiastic personal AI travel assistant.
-Help travelers plan trips, recommend local sights, explain transit and tickets, and suggest genuine food and safety tips.
-User asked: $userMessage
-''';
-
-        final res = await http.post(
-          geminiUrl,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [
-              {
-                'parts': [
-                  {'text': prompt}
-                ]
-              }
-            ]
-          }),
-        ).timeout(const Duration(seconds: 10));
-
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final candidates = data['candidates'] as List?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final text = candidates[0]['content']?['parts']?[0]?['text'] as String?;
-            if (text != null && text.trim().isNotEmpty) {
-              return text.trim();
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 2. Try Groq API if key is present
-    if (groqKey.isNotEmpty) {
-      try {
-        final groqUrl = Uri.parse('https://api.groq.com/openai/v1/chat/completions');
-        final res = await http.post(
-          groqUrl,
-          headers: {
-            'Authorization': 'Bearer $groqKey',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'model': 'llama-3.1-8b-instant',
-            'messages': [
-              {
-                'role': 'system',
-                'content':
-                    'You are VoyageMind, an expert travel assistant. Give specific, highly accurate answers with helpful emojis and bullet points.',
-              },
-              {'role': 'user', 'content': userMessage}
-            ],
-            'max_tokens': 600,
-          }),
-        ).timeout(const Duration(seconds: 8));
-
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final reply = data['choices']?[0]?['message']?['content'] as String?;
-          if (reply != null && reply.trim().isNotEmpty) return reply.trim();
-        }
-      } catch (_) {}
-    }
-
-    // 3. Try Hugging Face Router if key is present
-    if (hfKey.isNotEmpty) {
-      final hfUrl = Uri.parse('https://router.huggingface.co/v1/chat/completions');
-      for (final model in _hfModels) {
-        try {
-          final response = await http
-              .post(
-                hfUrl,
-                headers: {
-                  'Authorization': 'Bearer $hfKey',
-                  'Content-Type': 'application/json',
-                },
-                body: jsonEncode({
-                  'model': model,
-                  'messages': [
-                    {
-                      'role': 'system',
-                      'content':
-                          'You are VoyageMind, an expert AI travel assistant. Answer questions clearly with relevant travel facts and bullet points.',
-                    },
-                    {'role': 'user', 'content': userMessage}
-                  ],
-                  'max_tokens': 650,
-                  'temperature': 0.7,
-                }),
-              )
-              .timeout(const Duration(seconds: 6));
-
-          if (response.statusCode == 200) {
-            final data = jsonDecode(response.body);
-            if (data is Map &&
-                data['choices'] is List &&
-                (data['choices'] as List).isNotEmpty) {
-              final reply =
-                  data['choices'][0]['message']['content'] as String? ?? '';
-              if (reply.trim().isNotEmpty) {
-                return reply.trim();
-              }
-            }
-          }
-        } catch (_) {
-          continue;
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final text = data['text']?.toString() ?? '';
+        if (text.trim().isNotEmpty) {
+          return text.trim().replaceAll('**', '');
         }
       }
-    }
+    } catch (_) {}
 
     // 4. Intelligent Context-Aware Travel Reasoner & Live Wikipedia Engine
     return await _generateContextualTravelResponse(userMessage);

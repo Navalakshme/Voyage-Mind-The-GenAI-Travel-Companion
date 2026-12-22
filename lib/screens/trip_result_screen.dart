@@ -7,6 +7,7 @@ import '../services/offline_service.dart';
 import '../services/ai_planner_service.dart';
 import 'home_screen.dart';
 import 'main_shell.dart';
+import 'offline_trips_screen.dart';
 import 'place_details_screen.dart';
 
 class TripResultScreen extends StatefulWidget {
@@ -285,6 +286,121 @@ class _TripResultScreenState extends State<TripResultScreen> {
               ),
             ),
 
+            const SizedBox(height: 14),
+
+            // ── Source Verification & Last Checked Banner ───────────────────
+            Builder(builder: (_) {
+              final isAi = widget.itinerary['source_type'] == 'ai_verified';
+              final checkedAt = widget.itinerary['checked_at']?.toString();
+              final aiErr = widget.itinerary['ai_error']?.toString();
+              final fareEst = widget.itinerary['fare_estimate']?.toString();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isAi ? const Color(0xFFE8F5E9) : const Color(0xFFFFF3E0),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isAi ? const Color(0xFF66BB6A) : const Color(0xFFFFB74D),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          isAi ? Icons.verified_rounded : Icons.offline_bolt_rounded,
+                          size: 20,
+                          color: isAi ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAi
+                                    ? 'AI-Verified Live Itinerary (${widget.itinerary['provider'] ?? 'backend'})'
+                                    : 'Saved Sample / Offline Fallback (Not Live AI)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: isAi ? const Color(0xFF1B5E20) : const Color(0xFFE65100),
+                                ),
+                              ),
+                              if (checkedAt != null && checkedAt.isNotEmpty)
+                                Text(
+                                  'Last checked: ${checkedAt.split('T').first}',
+                                  style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                                ),
+                              if (!isAi && aiErr != null && aiErr.isNotEmpty)
+                                Text(
+                                  'Reason: $aiErr',
+                                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF6D4C41)),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (fareEst != null && fareEst.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.divider),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.confirmation_number_outlined, size: 16, color: AppColors.primary),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Fare Estimate: $fareEst',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ActionChip(
+                                avatar: const Icon(Icons.train_rounded, size: 15),
+                                label: const Text('Check Live Trains (IRCTC)', style: TextStyle(fontSize: 11.5)),
+                                onPressed: () => launchUrl(
+                                  Uri.parse('https://www.irctc.co.in/nget/train-search'),
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                              ),
+                              ActionChip(
+                                avatar: const Icon(Icons.flight_rounded, size: 15),
+                                label: const Text('Check Live Flights', style: TextStyle(fontSize: 11.5)),
+                                onPressed: () => launchUrl(
+                                  Uri.parse(
+                                      'https://www.google.com/travel/flights?q=Flights+from+${Uri.encodeComponent(widget.source)}+to+${Uri.encodeComponent(widget.destination)}'),
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            }),
+
             // ── Transit Advisory (if airport/station not in destination) ─────
             if (widget.itinerary['transit_advisory'] != null &&
                 widget.itinerary['transit_advisory'].toString().trim().isNotEmpty &&
@@ -396,6 +512,74 @@ class _TripResultScreenState extends State<TripResultScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: () async {
+                final tripData = {
+                  'id': 'offline_${widget.source}_${widget.destination}_${widget.itinerary['mode'] ?? 'Car'}'
+                      .toLowerCase()
+                      .replaceAll(RegExp(r'[^a-z0-9_]'), '_'),
+                  'source': widget.source,
+                  'destination': widget.destination,
+                  'mode': widget.itinerary['mode'] ?? 'Car',
+                  'budget': double.tryParse(
+                        widget.itinerary['budget']
+                                ?.toString()
+                                .replaceAll(RegExp(r'[^0-9.]'), '') ??
+                            '0',
+                      ) ??
+                      0,
+                  'title': widget.itinerary['title'] ??
+                      '${widget.source} → ${widget.destination}',
+                  'itinerary_json': widget.itinerary,
+                  'saved_offline': true,
+                  'download_status': 'complete',
+                  'created_at': DateTime.now().toIso8601String(),
+                  'updated_at': DateTime.now().toIso8601String(),
+                };
+                await OfflineService.savePlannedTrip(tripData);
+                OfflineService.savedTripsNotifier.value++;
+                if (!mounted) return;
+                final wantMaps = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Trip Saved Offline'),
+                    content: const Text(
+                      'Your full itinerary is saved locally on this device.\n\nWould you like to download maps for this trip?',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Later'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Open Offline Trips & Maps'),
+                      ),
+                    ],
+                  ),
+                );
+                if (wantMaps == true && mounted) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const OfflineTripsScreen()),
+                  );
+                }
+              },
+              icon: const Icon(Icons.download_for_offline_rounded),
+              label: const Text(
+                'Save Trip Offline',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E88E5),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () async {
                 final src = Uri.encodeComponent(widget.source.isNotEmpty
@@ -410,7 +594,7 @@ class _TripResultScreenState extends State<TripResultScreen> {
                 }
               },
               icon: const Icon(Icons.map_rounded),
-              label: const Text('View Route on Map'),
+              label: const Text('Open in Google Maps'),
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 50),
                 shape: RoundedRectangleBorder(
@@ -617,64 +801,78 @@ class _ActivityRow extends StatelessWidget {
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
                 child: Stack(
                   children: [
-                    Image.network(
-                      imageUrl,
-                      width: double.infinity,
-                      height: 140,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (context, child, progress) {
-                        if (progress == null) return child;
-                        return Container(
-                          height: 140,
-                          color: AppColors.primaryLight.withOpacity(0.5),
-                          child: Center(
-                            child: SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                value: progress.expectedTotalBytes != null
-                                    ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
-                                    : null,
-                                color: AppColors.primary,
+                    imageUrl.isEmpty
+                        ? Container(
+                            width: double.infinity,
+                            height: 140,
+                            color: const Color(0xFFECEFF1),
+                            child: const Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.image_not_supported_outlined,
+                                      size: 32, color: Color(0xFF78909C)),
+                                  SizedBox(height: 6),
+                                  Text(
+                                    'Photo unavailable',
+                                    style: TextStyle(
+                                      color: Color(0xFF546E7A),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : Image.network(
+                            imageUrl,
+                            width: double.infinity,
+                            height: 140,
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
+                              return Container(
+                                height: 140,
+                                color: AppColors.primaryLight.withOpacity(0.5),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      value: progress.expectedTotalBytes != null
+                                          ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
+                                          : null,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            errorBuilder: (_, __, ___) => Container(
+                              height: 140,
+                              color: const Color(0xFFECEFF1),
+                              child: const Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.image_not_supported_outlined,
+                                        size: 32, color: Color(0xFF78909C)),
+                                    SizedBox(height: 6),
+                                    Text(
+                                      'Photo unavailable',
+                                      style: TextStyle(
+                                        color: Color(0xFF546E7A),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        );
-                      },
-                      errorBuilder: (_, __, ___) => Container(
-                        height: 140,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              categoryColor.withOpacity(0.85),
-                              AppColors.primary,
-                              const Color(0xFF2C3E50),
-                            ],
-                          ),
-                        ),
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(categoryIcon, size: 36, color: Colors.white.withOpacity(0.9)),
-                              const SizedBox(height: 6),
-                              Text(
-                                category,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.85),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                     // Gradient overlay
                     Positioned.fill(
                       child: Container(
@@ -840,6 +1038,38 @@ class _ActivityRow extends StatelessWidget {
                         height: 1.4,
                       ),
                     ),
+                    if (activity['reason'] != null &&
+                        activity['reason'].toString().trim().isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Why it fits: ${activity['reason']}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    if (activity['duration'] != null ||
+                        activity['opening_hours'] != null ||
+                        activity['accessibility_note'] != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        [
+                          if (activity['duration'] != null) 'Duration: ${activity['duration']}',
+                          if (activity['opening_hours'] != null) 'Hours: ${activity['opening_hours']}',
+                          if (activity['accessibility_note'] != null) 'Access: ${activity['accessibility_note']}',
+                        ].join(' • '),
+                        style: const TextStyle(fontSize: 11.5, color: AppColors.textHint),
+                      ),
+                    ],
+                    if (activity['imageAttribution'] != null && imageUrl.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Photo: ${activity['imageAttribution']}',
+                        style: const TextStyle(fontSize: 10.5, color: AppColors.textHint),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     // "Tap to view details & map" hint
                     Row(

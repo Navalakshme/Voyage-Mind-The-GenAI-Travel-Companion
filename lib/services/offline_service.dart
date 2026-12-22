@@ -1,13 +1,34 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'supabase_service.dart';
 
 class OfflineService {
-  static const String _keyLastTrip = 'voyagemind_last_cached_trip';
-  static const String _keyLastTripTimestamp = 'voyagemind_last_cached_timestamp';
-  static const String _keyPlannedTripsList = 'voyagemind_saved_planned_trips_list';
+  static const String _keyActiveScope = 'voyagemind_active_user_scope';
+  static const String _keyLastTripBase = 'voyagemind_last_cached_trip';
+  static const String _keyLastTripTimestampBase = 'voyagemind_last_cached_timestamp';
+  static const String _keyPlannedTripsListBase = 'voyagemind_saved_planned_trips_list';
   static const String _keySavedResponsesList = 'voyagemind_saved_ai_responses_list';
   static const String _keySavedPlacesList = 'voyagemind_saved_places_list';
+
+  static Future<String> _getUserScope() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = SupabaseService.currentUser?.id;
+      if (uid != null && uid.isNotEmpty) {
+        await prefs.setString(_keyActiveScope, uid);
+        return uid;
+      }
+      return prefs.getString(_keyActiveScope) ?? 'guest';
+    } catch (_) {
+      return 'guest';
+    }
+  }
+
+  static Future<String> _scopedKey(String base) async {
+    final scope = await _getUserScope();
+    return '${base}_$scope';
+  }
 
   /// Notifier incremented whenever a trip, place, or response is saved/deleted so listeners
   /// (e.g. ProfileScreen, SavedScreen) can react without manual refresh.
@@ -19,8 +40,10 @@ class OfflineService {
   static Future<void> cacheTrip(Map<String, dynamic> itinerary) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyLastTrip, jsonEncode(itinerary));
-      await prefs.setString(_keyLastTripTimestamp, DateTime.now().toIso8601String());
+      final kTrip = await _scopedKey(_keyLastTripBase);
+      final kTs = await _scopedKey(_keyLastTripTimestampBase);
+      await prefs.setString(kTrip, jsonEncode(itinerary));
+      await prefs.setString(kTs, DateTime.now().toIso8601String());
     } catch (_) {}
   }
 
@@ -28,7 +51,8 @@ class OfflineService {
   static Future<Map<String, dynamic>?> getCachedTrip() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final dataStr = prefs.getString(_keyLastTrip);
+      final kTrip = await _scopedKey(_keyLastTripBase);
+      final dataStr = prefs.getString(kTrip);
       if (dataStr != null && dataStr.isNotEmpty) {
         return jsonDecode(dataStr) as Map<String, dynamic>;
       }
@@ -40,6 +64,7 @@ class OfflineService {
   static Future<void> savePlannedTrip(Map<String, dynamic> trip) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final kList = await _scopedKey(_keyPlannedTripsListBase);
       final existingList = await getPlannedTrips();
 
       final tripId = trip['id']?.toString() ??
@@ -53,7 +78,9 @@ class OfflineService {
         'budget': trip['budget'] ?? 0,
         'title': trip['title'] ?? '${trip['source']} → ${trip['destination']}',
         'itinerary_json': trip['itinerary_json'] ?? trip['itinerary'] ?? trip,
+        'download_status': trip['download_status'] ?? 'complete',
         'created_at': trip['created_at'] ?? DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
       };
 
       existingList.removeWhere((t) =>
@@ -65,7 +92,7 @@ class OfflineService {
       existingList.insert(0, tripData);
 
       final encodedList = existingList.map((t) => jsonEncode(t)).toList();
-      await prefs.setStringList(_keyPlannedTripsList, encodedList);
+      await prefs.setStringList(kList, encodedList);
 
       await cacheTrip(tripData['itinerary_json'] as Map<String, dynamic>);
     } catch (_) {}
@@ -75,7 +102,8 @@ class OfflineService {
   static Future<List<Map<String, dynamic>>> getPlannedTrips() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final stringList = prefs.getStringList(_keyPlannedTripsList);
+      final kList = await _scopedKey(_keyPlannedTripsListBase);
+      final stringList = prefs.getStringList(kList);
       if (stringList != null && stringList.isNotEmpty) {
         return stringList
             .map((item) => jsonDecode(item) as Map<String, dynamic>)
@@ -89,10 +117,11 @@ class OfflineService {
   static Future<void> deletePlannedTrip(String tripId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final kList = await _scopedKey(_keyPlannedTripsListBase);
       final existingList = await getPlannedTrips();
       existingList.removeWhere((t) => t['id']?.toString() == tripId);
       final encodedList = existingList.map((t) => jsonEncode(t)).toList();
-      await prefs.setStringList(_keyPlannedTripsList, encodedList);
+      await prefs.setStringList(kList, encodedList);
       savedTripsNotifier.value++;
     } catch (_) {}
   }
@@ -224,7 +253,8 @@ class OfflineService {
   static Future<String?> getCachedTripTime() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_keyLastTripTimestamp);
+      final kTs = await _scopedKey(_keyLastTripTimestampBase);
+      return prefs.getString(kTs);
     } catch (_) {}
     return null;
   }
@@ -233,9 +263,9 @@ class OfflineService {
   static Future<void> clearCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_keyLastTrip);
-      await prefs.remove(_keyLastTripTimestamp);
-      await prefs.remove(_keyPlannedTripsList);
+      await prefs.remove(await _scopedKey(_keyLastTripBase));
+      await prefs.remove(await _scopedKey(_keyLastTripTimestampBase));
+      await prefs.remove(await _scopedKey(_keyPlannedTripsListBase));
       await prefs.remove(_keySavedResponsesList);
       await prefs.remove(_keySavedPlacesList);
     } catch (_) {}

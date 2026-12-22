@@ -3,6 +3,7 @@ import '../utils/app_colors.dart';
 import '../services/supabase_service.dart';
 import '../services/offline_service.dart';
 import 'auth/login_screen.dart';
+import 'offline_trips_screen.dart';
 import 'saved_screen.dart';
 import 'settings_screen.dart';
 import 'trip_result_screen.dart';
@@ -142,23 +143,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _openOfflineTrip() {
-    if (_offlineTrip != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TripResultScreen(
-            source: _offlineTrip!['days']?[0]?['activities']?[0]?['description'] ?? 'Offline',
-            destination: _offlineTrip!['title'] ?? 'Saved Trip',
-            itinerary: _offlineTrip!,
-            isAlreadySaved: true,
-          ),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No offline trip cached yet. Generate a trip first!')),
-      );
-    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const OfflineTripsScreen()),
+    );
   }
 
   @override

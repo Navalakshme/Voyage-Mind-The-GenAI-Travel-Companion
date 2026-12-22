@@ -103,11 +103,11 @@ class AIPlannerService {
   /// Retrieves a verified landmark photograph URL only if it matches a known landmark.
   /// Returns empty string when no reliable place-specific match exists so UI displays "Photo unavailable".
   static String getPlaceImage(String title, [String? location, String? category]) {
+    if (PlacesService.isGenericNonLandmark(title)) return '';
     final tLower = title.toLowerCase();
-    final locLower = (location ?? '').toLowerCase();
 
     for (final entry in verifiedPlacePhotos.entries) {
-      if (tLower.contains(entry.key) || locLower.contains(entry.key)) {
+      if (tLower.contains(entry.key)) {
         return entry.value;
       }
     }

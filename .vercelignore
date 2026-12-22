@@ -1,0 +1,12 @@
+.dart_tool
+.idea
+.kiro
+android
+ios
+test
+lib
+report
+*.docx
+*.py
+*.bat
+*.iml

@@ -1,0 +1,8 @@
+{
+  "name": "voyagemind-vercel",
+  "version": "1.0.0",
+  "description": "VoyageMind AI Travel Guide - Vercel Web Deployment",
+  "scripts": {
+    "deploy": "vercel --prod"
+  }
+}

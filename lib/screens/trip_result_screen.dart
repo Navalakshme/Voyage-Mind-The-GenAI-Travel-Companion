@@ -54,11 +54,16 @@ class _TripResultScreenState extends State<TripResultScreen> {
       if (acts == null) continue;
       for (final act in acts) {
         if (act is! Map) continue;
-        final currentImg = (act['image'] as String? ?? '').trim();
+        final rawUrl = (act['imageUrl'] as String? ?? '').trim();
+        final rawImg = (act['image'] as String? ?? '').trim();
+        final currentImg = rawUrl.isNotEmpty ? rawUrl : rawImg;
         final title = (act['title'] as String? ?? '').trim();
         if (title.isEmpty) continue;
         if (PlacesService.isGenericNonLandmark(title)) {
-          if (currentImg.isNotEmpty) act['image'] = '';
+          if (currentImg.isNotEmpty) {
+            act['imageUrl'] = '';
+            act['image'] = '';
+          }
           continue;
         }
         final needsHydration = currentImg.isEmpty || currentImg.contains('images.unsplash.com');
@@ -69,9 +74,12 @@ class _TripResultScreenState extends State<TripResultScreen> {
           try {
             final photo = await PlacesService.resolveVerifiedPlacePhoto(title, loc);
             if (photo != null && (photo['url'] ?? '').isNotEmpty) {
+              act['imageUrl'] = photo['url'];
               act['image'] = photo['url'];
               act['image_attribution'] = photo['attribution'];
+              act['imageAttribution'] = photo['attribution'];
             } else if (currentImg.contains('images.unsplash.com')) {
+              act['imageUrl'] = '';
               act['image'] = '';
             }
           } catch (_) {}
@@ -783,9 +791,11 @@ class _ActivityRow extends StatelessWidget {
     final location = activity['location']?.toString();
     final cost = activity['cost']?.toString();
     final category = activity['category']?.toString() ?? 'Attraction';
-    final rawImg = activity['imageUrl']?.toString() ?? activity['image']?.toString();
-    final imageUrl = (rawImg != null && rawImg.trim().isNotEmpty)
-        ? AIPlannerService.sanitizeImageUrl(rawImg.trim())
+    final urlA = activity['imageUrl']?.toString().trim() ?? '';
+    final urlB = activity['image']?.toString().trim() ?? '';
+    final rawImg = urlA.isNotEmpty ? urlA : urlB;
+    final imageUrl = rawImg.isNotEmpty
+        ? AIPlannerService.sanitizeImageUrl(rawImg)
         : AIPlannerService.getPlaceImage(title, location, category);
 
     // Color and Icon based on Category

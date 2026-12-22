@@ -335,9 +335,7 @@ class PlacesService {
     const stopWords = {
       'the', 'and', 'for', 'with', 'day', 'visit', 'tour', 'trip', 'near',
       'from', 'into', 'explore', 'evening', 'morning', 'afternoon', 'night',
-      'local', 'famous', 'historic', 'old', 'new', 'city', 'town', 'temple',
-      'palace', 'fort', 'museum', 'park', 'garden', 'market', 'street', 'road',
-      'beach', 'lake', 'hill', 'hills', 'station', 'junction', 'airport',
+      'local', 'famous', 'historic', 'old', 'new', 'city', 'town',
       'restaurant', 'cafe', 'hotel', 'dinner', 'lunch', 'breakfast',
     };
 
@@ -351,17 +349,12 @@ class PlacesService {
         .toList();
 
     final titleLower = wikiTitle.toLowerCase();
-    final extractLower = (extract ?? '').toLowerCase();
-    final headExtract = extractLower.length > 260
-        ? extractLower.substring(0, 260)
-        : extractLower;
 
     // Require at least one distinctive token from placeName to match the Wikipedia title
     if (tokens.isNotEmpty) {
       final hasTitleMatch = tokens.any((t) => titleLower.contains(t));
       if (!hasTitleMatch) return false;
     } else {
-      // If all tokens were generic stop words (e.g. "Old Temple"), require exact substring
       if (!titleLower.contains(cleanPlace.trim())) return false;
     }
 
@@ -377,18 +370,6 @@ class PlacesService {
         if (!locLower.contains(c) &&
             !placeName.toLowerCase().contains(c) &&
             titleLower.contains(c)) {
-          return false;
-        }
-      }
-      // Also if locality isn't in placeName, prefer matches that mention locality in title or intro
-      if (locLower.length >= 3 &&
-          !titleLower.contains(locLower) &&
-          !headExtract.contains(locLower)) {
-        // Allow well-known aliases like Mysore <-> Mysuru
-        final isMysoreAlias = (locLower.contains('mysur') || locLower.contains('mysor')) &&
-            (titleLower.contains('mysur') || titleLower.contains('mysor') ||
-             headExtract.contains('mysur') || headExtract.contains('mysor'));
-        if (!isMysoreAlias && tokens.length <= 1) {
           return false;
         }
       }

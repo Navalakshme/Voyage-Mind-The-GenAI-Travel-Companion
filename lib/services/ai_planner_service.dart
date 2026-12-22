@@ -209,7 +209,7 @@ Generate a structured $days-day itinerary from $source to $destination starting 
 Transport Mode: $mode | Total Budget: ₹${budget.toInt()} ($budgetLevel tier).
 Group: $groupText.
 Selected Interests: $interestsText.
-Travel Pace: $pace | Max comfortable walking per stop: ${maxWalkingKm.toStringAsFixed(1)} km.
+Travel Pace: $pace (include ~3 unhurried sightseeing stops/day for relaxed, ~4 for balanced, ~5 for packed, plus meals/breaks) | Max comfortable walking per stop: ${maxWalkingKm.toStringAsFixed(1)} km.
 Senior-friendly needed: $seniorFriendly | Accessibility priority: $accessibilityNeeds.
 Stops requested: Scenic=$scenicStops, Food=$foodStops, Rest areas=$restAreas.
 $stayDetail
@@ -2251,7 +2251,7 @@ Return STRICTLY raw JSON (no markdown, no backticks) matching:
       final isLast = d == days && days > 2;
       if (!isLast) {
         final acts = <Map<String, dynamic>>[];
-        final stopCount = pace == 'relaxed' || seniorFriendly ? 2 : (pace == 'packed' ? 4 : 3);
+        final stopCount = pace == 'relaxed' || seniorFriendly ? 3 : (pace == 'packed' ? 5 : 4);
         final times = ['09:00 AM', '11:45 AM', '03:30 PM', '06:00 PM'];
 
         for (int s = 0; s < stopCount; s++) {

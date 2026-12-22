@@ -12,10 +12,17 @@
  */
 
 const DEFAULT_MODELS = {
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-2.0-flash',
   groq: 'llama-3.3-70b-versatile',
   huggingface: 'meta-llama/Llama-3.1-8B-Instruct',
 };
+
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-2.0-flash',
+  'gemini-2.5-flash',
+  'gemini-1.5-flash-latest',
+  'gemini-flash-latest',
+];
 
 function getProviderKey(provider) {
   switch (provider) {
@@ -93,17 +100,25 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
   let response;
 
   if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const modelsToTry = model
+      ? [model, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== model)]
+      : GEMINI_FALLBACK_MODELS;
     const genConfig = { temperature: 0.25 };
     if (jsonMode) genConfig.responseMimeType = 'application/json';
-    response = await fetchWithTimeout(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-        generationConfig: genConfig,
-      }),
-    });
+    for (const candidateModel of modelsToTry) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      response = await fetchWithTimeout(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+          generationConfig: genConfig,
+        }),
+      });
+      if (response.status !== 404) {
+        break;
+      }
+    }
   } else if (provider === 'groq') {
     const payload = {
       model: chosenModel,

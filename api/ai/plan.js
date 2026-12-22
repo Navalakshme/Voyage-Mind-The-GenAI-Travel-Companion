@@ -18,10 +18,10 @@ const DEFAULT_MODELS = {
 };
 
 const GEMINI_FALLBACK_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash-lite',
   'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
   'gemini-flash-latest',
+  'gemini-2.5-flash',
 ];
 
 function getProviderKey(provider) {
@@ -107,14 +107,18 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
     if (jsonMode) genConfig.responseMimeType = 'application/json';
     for (const candidateModel of modelsToTry) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      response = await fetchWithTimeout(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-          generationConfig: genConfig,
-        }),
-      });
+      response = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+            generationConfig: genConfig,
+          }),
+        },
+        10000
+      );
       if (response.status !== 404 && response.status !== 503 && response.status !== 429) {
         break;
       }

@@ -311,6 +311,7 @@ class PlacesService {
       'check in',
       'check-out',
       'check out',
+      'checkout',
       'departure',
       'arrival',
       'flight to ',
@@ -320,12 +321,28 @@ class PlacesService {
       'airport transfer',
       'rest &',
       'rest and',
+      'rest area',
       'free time',
       'leisure',
       'pack up',
     ];
     for (final p in genericPrefixes) {
       if (lower.startsWith(p) || lower == p.trim()) return true;
+    }
+    const genericContains = [
+      'rail corridor',
+      'train journey',
+      'bus journey',
+      'thali lunch',
+      'diner lunch',
+      'arrival breakfast',
+      'souvenir shopping',
+      'hotel & checkout',
+      'hotel & rest',
+      'check-in & rest',
+    ];
+    for (final c in genericContains) {
+      if (lower.contains(c)) return true;
     }
     return false;
   }
@@ -378,35 +395,96 @@ class PlacesService {
     return true;
   }
 
-  /// Resolves a verified place photograph & attribution from Wikipedia/Wikimedia.
+  /// Resolves a verified place photograph & attribution from Wikipedia GeoSearch / Wikimedia.
   /// Returns null when no reliable place-specific match is found (never invents URLs).
   static Future<Map<String, String>?> resolveVerifiedPlacePhoto(
       String placeName,
-      [String? locality]) async {
+      [String? locality,
+      double? lat,
+      double? lng]) async {
     if (isGenericNonLandmark(placeName)) return null;
 
-    final key = '${placeName.toLowerCase().trim()}|${(locality ?? '').toLowerCase().trim()}';
+    final key =
+        '${placeName.toLowerCase().trim()}|${(locality ?? '').toLowerCase().trim()}|${lat?.toStringAsFixed(3) ?? ''},${lng?.toStringAsFixed(3) ?? ''}';
     if (_photoCache.containsKey(key)) return _photoCache[key];
 
+    // Option A Step 1: Coordinate-backed Wikipedia GeoSearch when lat/lng are available
+    if (lat != null && lng != null) {
+      try {
+        final geoUrl = Uri.parse(
+            'https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&ggscoord=$lat|$lng&ggsradius=1500&ggslimit=5&prop=pageimages|extracts&pithumbsize=1000&exintro=1&explaintext=1&format=json&origin=*');
+        final geoRes = await http.get(geoUrl).timeout(const Duration(seconds: 4));
+        if (geoRes.statusCode == 200) {
+          final geoData = jsonDecode(geoRes.body);
+          final pages = geoData['query']?['pages'] as Map<String, dynamic>?;
+          if (pages != null) {
+            for (final p in pages.values) {
+              if (p is! Map) continue;
+              final wikiTitle = (p['title'] as String?) ?? '';
+              final extract = p['extract'] as String?;
+              final rawThumb = p['thumbnail']?['source'] as String?;
+              final url = AIPlannerService.sanitizeImageUrl(rawThumb);
+              if (url.isNotEmpty &&
+                  _isRelevantWikiMatch(placeName, locality, wikiTitle, extract)) {
+                final result = {
+                  'url': url,
+                  'attribution': 'Wikimedia Commons / Wikipedia GeoSearch',
+                  'title': wikiTitle.isNotEmpty ? wikiTitle : placeName,
+                };
+                _photoCache[key] = result;
+                return result;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Option A Step 2: Multi-candidate Wikipedia text search (gsrlimit=3) with relevance check
     final query = locality != null && locality.trim().isNotEmpty
         ? '$placeName ${locality.split(',').first.trim()}'
         : placeName;
-    final wiki = await fetchPlaceWikiData(query);
-    final url = wiki['photoUrl'] as String?;
-    final wikiTitle = (wiki['title'] as String?) ?? '';
-    final extract = wiki['extract'] as String?;
-
-    if (url != null &&
-        url.isNotEmpty &&
-        _isRelevantWikiMatch(placeName, locality, wikiTitle, extract)) {
-      final result = {
-        'url': url,
-        'attribution': (wiki['attribution'] as String?) ?? 'Wikimedia Commons / Wikipedia',
-        'title': wikiTitle.isNotEmpty ? wikiTitle : placeName,
-      };
-      _photoCache[key] = result;
-      return result;
-    }
+    try {
+      String cleanName = query;
+      if (cleanName.contains('(') && cleanName.contains(')')) {
+        final inside = cleanName.substring(
+            cleanName.indexOf('(') + 1, cleanName.indexOf(')'));
+        if (inside.trim().length > 3) {
+          cleanName = inside.trim();
+        } else {
+          cleanName = cleanName.replaceAll(RegExp(r'\(.*?\)'), '').trim();
+        }
+      }
+      final searchUrl = Uri.parse(
+          'https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${Uri.encodeComponent(cleanName)}&gsrlimit=3&redirects=1&prop=pageimages|extracts&pithumbsize=1000&exintro=1&explaintext=1&format=json&origin=*');
+      final res = await http.get(searchUrl).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final pages = data['query']?['pages'] as Map<String, dynamic>?;
+        if (pages != null) {
+          final sorted = pages.values.toList()
+            ..sort((a, b) =>
+                ((a['index'] as num?) ?? 99).compareTo((b['index'] as num?) ?? 99));
+          for (final p in sorted) {
+            if (p is! Map) continue;
+            final wikiTitle = (p['title'] as String?) ?? '';
+            final extract = p['extract'] as String?;
+            final rawThumb = p['thumbnail']?['source'] as String?;
+            final url = AIPlannerService.sanitizeImageUrl(rawThumb);
+            if (url.isNotEmpty &&
+                _isRelevantWikiMatch(placeName, locality, wikiTitle, extract)) {
+              final result = {
+                'url': url,
+                'attribution': 'Wikimedia Commons / Wikipedia',
+                'title': wikiTitle.isNotEmpty ? wikiTitle : placeName,
+              };
+              _photoCache[key] = result;
+              return result;
+            }
+          }
+        }
+      }
+    } catch (_) {}
 
     _photoCache[key] = null;
     return null;

@@ -47,6 +47,24 @@ class _TripResultScreenState extends State<TripResultScreen> {
     final days = widget.itinerary['days'] as List<dynamic>?;
     if (days == null || days.isEmpty) return;
 
+    // Count duplicate URLs (e.g. legacy "masala dosa" or city fallback repeated on every stop)
+    final Map<String, int> urlCounts = {};
+    final Set<String> usedUrls = {};
+    for (final day in days) {
+      if (day is! Map) continue;
+      final acts = day['activities'] as List<dynamic>?;
+      if (acts == null) continue;
+      for (final act in acts) {
+        if (act is! Map) continue;
+        final rawUrl = (act['imageUrl'] as String? ?? '').trim();
+        final rawImg = (act['image'] as String? ?? '').trim();
+        final img = rawUrl.isNotEmpty ? rawUrl : rawImg;
+        if (img.isNotEmpty) {
+          urlCounts[img] = (urlCounts[img] ?? 0) + 1;
+        }
+      }
+    }
+
     final List<Future<void>> tasks = [];
     for (final day in days) {
       if (day is! Map) continue;
@@ -59,6 +77,11 @@ class _TripResultScreenState extends State<TripResultScreen> {
         final currentImg = rawUrl.isNotEmpty ? rawUrl : rawImg;
         final title = (act['title'] as String? ?? '').trim();
         if (title.isEmpty) continue;
+
+        final isLegacyGeneric = currentImg.contains('Ghee_Masala_Dosa') ||
+            currentImg.contains('images.unsplash.com') ||
+            (urlCounts[currentImg] ?? 0) >= 2;
+
         if (PlacesService.isGenericNonLandmark(title)) {
           if (currentImg.isNotEmpty) {
             act['imageUrl'] = '';
@@ -66,29 +89,43 @@ class _TripResultScreenState extends State<TripResultScreen> {
           }
           continue;
         }
-        final needsHydration = currentImg.isEmpty || currentImg.contains('images.unsplash.com');
-        if (!needsHydration) continue;
+
+        final needsHydration = currentImg.isEmpty || isLegacyGeneric;
+        if (!needsHydration) {
+          usedUrls.add(currentImg);
+          continue;
+        }
+
+        if (isLegacyGeneric) {
+          act['imageUrl'] = '';
+          act['image'] = '';
+        }
+
         final loc = (act['location'] as String? ?? widget.destination).trim();
+        final lat = (act['lat'] as num?)?.toDouble();
+        final lng = (act['lng'] as num?)?.toDouble();
 
         tasks.add(() async {
           try {
-            final photo = await PlacesService.resolveVerifiedPlacePhoto(title, loc);
-            if (photo != null && (photo['url'] ?? '').isNotEmpty) {
-              act['imageUrl'] = photo['url'];
-              act['image'] = photo['url'];
-              act['image_attribution'] = photo['attribution'];
-              act['imageAttribution'] = photo['attribution'];
-            } else if (currentImg.contains('images.unsplash.com')) {
-              act['imageUrl'] = '';
-              act['image'] = '';
+            final photo =
+                await PlacesService.resolveVerifiedPlacePhoto(title, loc, lat, lng);
+            final url = photo?['url'] ?? '';
+            if (url.isNotEmpty && usedUrls.add(url)) {
+              act['imageUrl'] = url;
+              act['image'] = url;
+              act['image_attribution'] = photo?['attribution'];
+              act['imageAttribution'] = photo?['attribution'];
             }
           } catch (_) {}
         }());
       }
     }
 
-    if (tasks.isEmpty) return;
-    await Future.wait(tasks);
+    if (tasks.isEmpty) {
+      if (urlCounts.values.any((c) => c >= 2) && mounted) setState(() {});
+      return;
+    }
+    await Future.wait(tasks.take(14));
     if (mounted) setState(() {});
   }
 

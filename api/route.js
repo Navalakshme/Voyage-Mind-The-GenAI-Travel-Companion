@@ -38,14 +38,31 @@ async function geocodePlace(query) {
 }
 
 async function fetchOsrmRoute(src, dst, profile = 'driving') {
-  const url = `https://router.project-osrm.org/route/v1/${profile}/${src.lng},${src.lat};${dst.lng},${dst.lat}?overview=simplified&geometries=geojson&steps=false`;
+  const url = `https://router.project-osrm.org/route/v1/${profile}/${src.lng},${src.lat};${dst.lng},${dst.lat}?overview=full&geometries=geojson&steps=true`;
   const data = await fetchJson(url);
   const route = data?.routes?.[0];
   if (!route) return null;
+  const rawSteps = route.legs?.[0]?.steps || [];
+  const steps = rawSteps
+    .map((s) => {
+      const m = s.maneuver || {};
+      const loc = Array.isArray(m.location) && m.location.length >= 2 ? m.location : null;
+      return {
+        name: s.name || '',
+        type: m.type || 'continue',
+        modifier: m.modifier || '',
+        distanceMeters: Math.round(s.distance || 0),
+        durationSeconds: Math.round(s.duration || 0),
+        lng: loc ? loc[0] : null,
+        lat: loc ? loc[1] : null,
+      };
+    })
+    .filter((s) => s.lat !== null && s.lng !== null);
   return {
     distanceKm: Math.round((route.distance / 1000) * 10) / 10,
     durationMinutes: Math.round(route.duration / 60),
     coordinates: route.geometry?.coordinates || [], // [[lng, lat], ...]
+    steps,
   };
 }
 

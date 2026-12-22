@@ -52,8 +52,7 @@ class AIPlannerService {
 
     // Mysuru & Ooty
     'mysore palace': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fa%2Fa4%2FMysore_Palace_Morning.jpg%2F960px-Mysore_Palace_Morning.jpg',
-    'mysuru': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fa%2Fa4%2FMysore_Palace_Morning.jpg%2F960px-Mysore_Palace_Morning.jpg',
-    'ooty': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fd%2Fd8%2FOoty_Lake%252C_Tamil_Nadu.jpg%2F960px-Ooty_Lake%252C_Tamil_Nadu.jpg',
+    'ooty lake': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fd%2Fd8%2FOoty_Lake%252C_Tamil_Nadu.jpg%2F960px-Ooty_Lake%252C_Tamil_Nadu.jpg',
     'botanical garden': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fd%2Fd5%2FGlasshouse_and_fountain_at_lalbagh.jpg%2F960px-Glasshouse_and_fountain_at_lalbagh.jpg',
 
     // Coorg & Goa
@@ -73,8 +72,8 @@ class AIPlannerService {
     // Bengaluru & College Venues (East West Institute of Technology & Magadi Road)
     'lalbagh': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fd%2Fd5%2FGlasshouse_and_fountain_at_lalbagh.jpg%2F960px-Glasshouse_and_fountain_at_lalbagh.jpg',
     'cubbon': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fd%2Fd5%2FCubbon_Park_W.jpg%2F960px-Cubbon_Park_W.jpg',
-    'palace': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2F8%2F8f%2FBangalore_Mysore_Maharaja_Palace.jpg%2F960px-Bangalore_Mysore_Maharaja_Palace.jpg',
     'bengaluru palace': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2F8%2F8f%2FBangalore_Mysore_Maharaja_Palace.jpg%2F960px-Bangalore_Mysore_Maharaja_Palace.jpg',
+    'bangalore palace': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2F8%2F8f%2FBangalore_Mysore_Maharaja_Palace.jpg%2F960px-Bangalore_Mysore_Maharaja_Palace.jpg',
     'iskcon': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Ff%2Ff1%2FISKCON_Bangalore_Temple.jpg%2F960px-ISKCON_Bangalore_Temple.jpg',
     'mantri': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2F4%2F4d%2FMantrisquarefront.jpg%2F960px-Mantrisquarefront.jpg',
     'orion': 'https://wsrv.nl/?url=https%3A%2F%2Fthumb.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fa%2Fa5%2FOrion_Mall%252C_Rajajinagar%252C_Bangalore_%25282025%2529_43.jpg%2F960px-Orion_Mall%252C_Rajajinagar%252C_Bangalore_%25282025%2529_43.jpg',
@@ -379,6 +378,7 @@ Return STRICTLY raw JSON (no markdown, no backticks) matching:
   /// Attaches verified real photos & attribution to every activity (never lets LLM invent URLs)
   static Future<void> _enrichActivitiesWithImages(Map<String, dynamic> plan) async {
     final days = plan['days'] as List<dynamic>? ?? [];
+    final Set<String> usedUrls = {};
     final List<Future<void>> tasks = [];
     for (final day in days) {
       if (day is Map<String, dynamic>) {
@@ -388,26 +388,28 @@ Return STRICTLY raw JSON (no markdown, no backticks) matching:
             final title = act['title']?.toString() ?? '';
             final location = act['location']?.toString();
             final category = act['category']?.toString();
+            final lat = (act['lat'] as num?)?.toDouble();
+            final lng = (act['lng'] as num?)?.toDouble();
 
             final curated = getPlaceImage(title, location, category);
-            if (curated.isNotEmpty) {
+            if (curated.isNotEmpty && usedUrls.add(curated)) {
               act['imageUrl'] = curated;
               act['imageAttribution'] = 'Wikimedia Commons';
             } else {
               act['imageUrl'] = '';
-              // Only query Wikipedia for non-generic place names
-              if (title.trim().length > 3 &&
-                  !title.toLowerCase().contains('check-in') &&
-                  !title.toLowerCase().contains('check-out') &&
-                  !title.toLowerCase().contains('farewell') &&
-                  !title.toLowerCase().contains('arrival')) {
+              if (title.trim().length > 3 && !PlacesService.isGenericNonLandmark(title)) {
                 tasks.add(() async {
-                  final resolved =
-                      await PlacesService.resolveVerifiedPlacePhoto(title, location);
-                  if (resolved != null && (resolved['url'] ?? '').isNotEmpty) {
-                    act['imageUrl'] = resolved['url'];
+                  final resolved = await PlacesService.resolveVerifiedPlacePhoto(
+                    title,
+                    location,
+                    lat,
+                    lng,
+                  );
+                  final url = resolved?['url'] ?? '';
+                  if (url.isNotEmpty && usedUrls.add(url)) {
+                    act['imageUrl'] = url;
                     act['imageAttribution'] =
-                        resolved['attribution'] ?? 'Wikimedia Commons / Wikipedia';
+                        resolved?['attribution'] ?? 'Wikimedia Commons / Wikipedia';
                   }
                 }());
               }
@@ -417,7 +419,7 @@ Return STRICTLY raw JSON (no markdown, no backticks) matching:
       }
     }
     if (tasks.isNotEmpty) {
-      await Future.wait(tasks.take(12));
+      await Future.wait(tasks.take(14));
     }
   }
 

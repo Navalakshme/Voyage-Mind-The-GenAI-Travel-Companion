@@ -141,7 +141,16 @@ async function callProvider({ provider, model, systemPrompt, userPrompt, jsonMod
         if (listRes.ok) {
           const listData = await listRes.json();
           const available = (listData.models || [])
-            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .filter(
+              (m) =>
+                Array.isArray(m.supportedGenerationMethods) &&
+                m.supportedGenerationMethods.includes('generateContent') &&
+                m.name.includes('gemini-') &&
+                !m.name.includes('image') &&
+                !m.name.includes('tts') &&
+                !m.name.includes('embedding') &&
+                !m.name.includes('robotics')
+            )
             .map((m) => m.name)
             .sort((a, b) => (a.includes('flash') ? -1 : 1) - (b.includes('flash') ? -1 : 1));
           for (const dynModel of available.slice(0, 4)) {

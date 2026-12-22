@@ -642,7 +642,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _GridMenuItem(
                     icon: Icons.cloud_off_rounded,
                     color: AppColors.cardTeal,
-                    label: 'Offline Itinerary',
+                    label: 'Offline Trips',
                     onTap: _openOfflineTrip,
                   ),
                   _GridMenuItem(

@@ -52,7 +52,7 @@ class OfflineService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final kTrip = await _scopedKey(_keyLastTripBase);
-      final dataStr = prefs.getString(kTrip);
+      final dataStr = prefs.getString(kTrip) ?? prefs.getString(_keyLastTripBase);
       if (dataStr != null && dataStr.isNotEmpty) {
         return jsonDecode(dataStr) as Map<String, dynamic>;
       }
@@ -98,7 +98,7 @@ class OfflineService {
     } catch (_) {}
   }
 
-  /// Retrieve all locally saved planned trips
+  /// Retrieve all locally saved planned trips (migrating legacy unscoped trips if needed)
   static Future<List<Map<String, dynamic>>> getPlannedTrips() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -106,6 +106,13 @@ class OfflineService {
       final stringList = prefs.getStringList(kList);
       if (stringList != null && stringList.isNotEmpty) {
         return stringList
+            .map((item) => jsonDecode(item) as Map<String, dynamic>)
+            .toList();
+      }
+      final legacyList = prefs.getStringList(_keyPlannedTripsListBase);
+      if (legacyList != null && legacyList.isNotEmpty) {
+        await prefs.setStringList(kList, legacyList);
+        return legacyList
             .map((item) => jsonDecode(item) as Map<String, dynamic>)
             .toList();
       }

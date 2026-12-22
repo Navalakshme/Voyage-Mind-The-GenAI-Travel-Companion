@@ -374,10 +374,10 @@ class _TripResultScreenState extends State<TripResultScreen> {
                             children: [
                               Text(
                                 isAi
-                                    ? 'AI-Verified Live Itinerary (${widget.itinerary['provider'] ?? 'backend'})'
+                                    ? 'Verified Live Itinerary'
                                     : (widget.isAlreadySaved && (aiErr == null || aiErr.isEmpty))
                                         ? 'Saved Trip (Loaded from History)'
-                                        : 'Saved Sample / Offline Fallback (Not Live AI)',
+                                        : 'Saved Sample / Offline Fallback',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 13,
